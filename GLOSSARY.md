@@ -38,10 +38,6 @@ _Avoid_: Recurring expense, subscription, template
 A date on which a Schedule should post an Expense. Each due date produces at most one Expense, dated that day, even if it is posted late.
 _Avoid_: Run, occurrence, billing date
 
-**Loan**:
-Money one Party lent another at a fixed interest rate, repaid in fixed monthly payments over a set term. Each payment is split into interest and principal, and payments beyond the agreed one reduce the principal.
-_Avoid_: Debt, mortgage, repayment
-
 **Settlement**:
 A recorded payment from one Party to another (usually through a payment app) that reduces the Balance by its actual amount.
 _Avoid_: Settle-up, payment, reimbursement
