@@ -31,8 +31,16 @@ A named kind of Expense (Utilities, Cleaning) with default Shares that a new Exp
 _Avoid_: Tag, type
 
 **Schedule**:
-A rule that posts a fixed-amount Expense on a repeating date, optionally ending after a set count or total.
+A rule that posts a fixed-amount Expense on the same day each month, starting from a first due date. Expenses it posts, and any other Expenses linked to it, count toward it. A Schedule can be paused, can skip a due date, and can end after a set number of Expenses, on a set date, or once its linked Expenses reach a set total.
 _Avoid_: Recurring expense, subscription, template
+
+**Due date**:
+A date on which a Schedule should post an Expense. Each due date produces at most one Expense, dated that day, even if it is posted late.
+_Avoid_: Run, occurrence, billing date
+
+**Loan**:
+Money one Party lent another at a fixed interest rate, repaid in fixed monthly payments over a set term. Each payment is split into interest and principal, and payments beyond the agreed one reduce the principal.
+_Avoid_: Debt, mortgage, repayment
 
 **Settlement**:
 A recorded payment from one Party to another (usually through a payment app) that reduces the Balance by its actual amount.
