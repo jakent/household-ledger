@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE: throwaway. Lives only on the prototype/mobile-ui branch, never main.
+  Question (issue "Mobile-first UI for checking and flagging"): what is on the home
+  screen, what is one tap away, and what is left out of the first version?
+  Three structurally different variants, switchable via ?variant=A|B|C, the floating
+  bar, or the arrow keys. All data is made up and lives in memory; reload resets it.
+  Open it: double-click this file, or `open prototype/mobile-ui/index.html`.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PROTOTYPE: ledger mobile UI</title>
+<style>
+  :root { --ink:#1b1d21; --mute:#6b7079; --line:#e4e6ea; --bg:#f6f7f9; --card:#fff;
+          --us:#2f6fdf; --them:#c2410c; --ok:#15803d; --warn:#b45309; --flag:#dc2626; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.4 -apple-system, system-ui, sans-serif; color:var(--ink); background:#d9dce1; }
+  #phone { max-width:420px; min-height:100vh; margin:0 auto; background:var(--bg); position:relative; padding-bottom:140px; }
+  button { font:inherit; cursor:pointer; }
+  h1,h2,h3 { margin:0; }
+  .mute { color:var(--mute); } .small { font-size:13px; } .tiny { font-size:11px; }
+  .row { display:flex; align-items:center; gap:8px; } .grow { flex:1; } .right { text-align:right; }
+  .pad { padding:16px; }
+  .card { background:var(--card); border-radius:14px; padding:14px; margin:0 12px 10px; box-shadow:0 1px 2px #0001; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:11px; font-weight:600; background:#eef0f3; color:var(--mute); }
+  .pill.draft { background:#fef3c7; color:var(--warn); } .pill.flag { background:#fee2e2; color:var(--flag); }
+  .pill.agent { background:#ede9fe; color:#6d28d9; } .pill.sched { background:#e0f2fe; color:#0369a1; }
+  .btn { border:0; border-radius:10px; padding:10px 14px; background:var(--ink); color:#fff; font-weight:600; }
+  .btn.ghost { background:#eef0f3; color:var(--ink); } .btn.flag { background:var(--flag); } .btn.ok { background:var(--ok); }
+  .btn.block { width:100%; } .btn:disabled { opacity:.4; cursor:not-allowed; }
+  .entry { display:flex; gap:10px; padding:12px 14px; border-bottom:1px solid var(--line); background:var(--card); }
+  .entry:active { background:#f0f2f5; } .entry .amt { font-weight:600; white-space:nowrap; }
+  .owe-us { color:var(--us); } .owe-them { color:var(--them); }
+  .ico { width:34px; height:34px; border-radius:50%; display:grid; place-items:center; background:#eef0f3; flex:none; font-size:16px; }
+  .section-h { padding:14px 16px 6px; font-size:12px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--mute); }
+  .bar { height:8px; background:#eef0f3; border-radius:99px; overflow:hidden; } .bar > i { display:block; height:100%; background:var(--us); }
+
+  /* sheet */
+  #sheet-wrap { position:fixed; inset:0; background:#0006; display:none; z-index:50; }
+  #sheet-wrap.open { display:block; }
+  #sheet { position:absolute; left:50%; transform:translateX(-50%); bottom:0; width:100%; max-width:420px; max-height:88vh; overflow:auto;
+           background:var(--bg); border-radius:18px 18px 0 0; padding:8px 0 24px; }
+  #sheet .grab { width:40px; height:4px; background:#c9ccd2; border-radius:9px; margin:4px auto 10px; }
+  label.f { display:block; padding:6px 16px; } label.f span { display:block; font-size:12px; color:var(--mute); margin-bottom:2px; }
+  label.f input, label.f select, label.f textarea { width:100%; font:inherit; padding:10px; border:1px solid var(--line); border-radius:10px; background:#fff; }
+  .seg { display:flex; background:#eef0f3; border-radius:10px; padding:3px; margin:0 16px; }
+  .seg button { flex:1; border:0; background:none; padding:8px; border-radius:8px; font-weight:600; color:var(--mute); }
+  .seg button.on { background:#fff; color:var(--ink); box-shadow:0 1px 2px #0002; }
+  .kv { display:flex; justify-content:space-between; padding:8px 16px; border-bottom:1px solid var(--line); background:#fff; }
+  .hist { padding:8px 16px; border-left:3px solid var(--line); margin:0 16px 8px; background:#fff; border-radius:0 8px 8px 0; }
+
+  /* variant A */
+  .a-hero { padding:28px 20px 20px; background:var(--ink); color:#fff; border-radius:0 0 24px 24px; margin-bottom:12px; }
+  .a-hero .big { font-size:40px; font-weight:800; letter-spacing:-1px; }
+  .a-chips { display:flex; gap:8px; overflow-x:auto; padding:0 12px 6px; }
+  .a-chip { flex:none; background:#fff; border-radius:12px; padding:10px 12px; min-width:150px; box-shadow:0 1px 2px #0001; }
+  .fab { position:fixed; bottom:84px; right:max(16px, calc(50% - 194px)); width:58px; height:58px; border-radius:50%; border:0;
+         background:var(--us); color:#fff; font-size:30px; box-shadow:0 4px 12px #0004; z-index:20; }
+  .fab-menu { position:fixed; bottom:150px; right:max(16px, calc(50% - 194px)); display:none; flex-direction:column; gap:8px; z-index:20; align-items:flex-end; }
+  .fab-menu.open { display:flex; }
+
+  /* variant B */
+  .b-top { padding:18px 16px 8px; }
+  .b-nav { position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:420px; display:flex; background:#fff;
+           border-top:1px solid var(--line); z-index:20; padding-bottom:env(safe-area-inset-bottom); }
+  .b-nav button { flex:1; border:0; background:none; padding:8px 0 10px; font-size:11px; color:var(--mute); }
+  .b-nav button b { display:block; font-size:20px; font-weight:400; } .b-nav button.on { color:var(--us); font-weight:700; }
+  .b-filters { display:flex; gap:6px; padding:0 12px 10px; overflow-x:auto; }
+  .b-filters button { border:1px solid var(--line); background:#fff; border-radius:99px; padding:6px 12px; font-size:13px; flex:none; }
+  .b-filters button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+
+  /* variant C */
+  .c-top { position:sticky; top:0; z-index:10; background:var(--bg); padding:12px 16px; border-bottom:1px solid var(--line); }
+  .c-card { margin:16px 12px; background:#fff; border-radius:20px; padding:22px; box-shadow:0 6px 20px #0001; }
+  .c-card .amt { font-size:34px; font-weight:800; letter-spacing:-1px; }
+  .c-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:18px; }
+  .c-actions .btn { padding:16px; font-size:16px; }
+  details { margin:0 12px 10px; background:#fff; border-radius:14px; overflow:hidden; }
+  details > summary { padding:14px 16px; font-weight:700; list-style:none; display:flex; } details > summary::after { content:"›"; margin-left:auto; color:var(--mute); }
+  details[open] > summary::after { content:"⌄"; }
+
+  /* prototype chrome: deliberately not part of the design */
+  #switcher { position:fixed; bottom:78px; left:50%; transform:translateX(-50%); z-index:100; display:flex; align-items:center; gap:4px;
+              background:#ff0; color:#000; border:2px solid #000; border-radius:99px; padding:4px; font:700 12px ui-monospace, monospace; box-shadow:0 4px 14px #0005; }
+  #switcher button { border:0; background:#000; color:#ff0; border-radius:99px; padding:6px 10px; font:inherit; }
+  #switcher select { font:inherit; background:#ff0; border:1px solid #000; border-radius:6px; }
+  #state { position:fixed; top:8px; right:8px; z-index:100; width:290px; max-height:70vh; overflow:auto; background:#000; color:#ff0;
+           font:11px/1.35 ui-monospace, monospace; padding:10px; border-radius:8px; white-space:pre-wrap; display:none; }
+  #state.open { display:block; }
+</style>
+</head>
+<body>
+<div id="phone"><div id="app"></div></div>
+<div class="fab-menu" id="fabmenu"></div>
+<div id="sheet-wrap" onclick="if(event.target===this)closeSheet()"><div id="sheet"></div></div>
+<pre id="state"></pre>
+<div id="switcher">
+  <button onclick="cycle(-1)">◀</button>
+  <span id="vlabel"></span>
+  <button onclick="cycle(1)">▶</button>
+  <span>as</span>
+  <select id="as" onchange="S.me=this.value; render()"></select>
+  <button onclick="document.getElementById('state').classList.toggle('open')">state</button>
+</div>
+
+<script>
+// ---------- made-up fixture data (cents; dates ISO) ----------
+const TODAY = '2026-12-13';
+const PARTIES = { us:'Alex & Sam', them:'Jordan' };
+const PEOPLE = { alex:{name:'Alex',party:'us'}, sam:{name:'Sam',party:'us'}, jordan:{name:'Jordan',party:'them'} };
+const other = p => p === 'us' ? 'them' : 'us';
+const CATEGORIES = {
+  Utilities: { num:1, den:2 }, Groceries: { num:1, den:2 }, Cleaning: { num:1, den:2 },
+  Garden: { num:1, den:3 },          // default: the other Party owes a third
+  'House contribution': { exact:true },
+  Repayment: { exact:true },
+};
+const VARIANTS = { A:'Balance + feed', B:'Tabbed app', C:'Review queue' };
+
+let seq = 100;
+const S = {
+  me: 'sam',
+  lastSeen: { alex:'2026-12-10', sam:'2026-12-08', jordan:'2026-12-12' },
+  reviewed: {},   // personId -> Set of entry ids checked off (variant C)
+  schedules: [
+    { id:'s1', name:'House contribution', paidBy:'us', amount:40000, day:1, category:'House contribution', end:null, paused:false, skip:[] },
+    { id:'s2', name:'Roof repayment', paidBy:'them', amount:25000, day:15, category:'Repayment', end:{ total:600000 }, paused:false, skip:[] },
+  ],
+  entries: [],
+};
+function E(o) { const e = Object.assign({ id:'e'+(seq++), kind:'expense', draft:false, deleted:false, flag:null, source:null, scheduleId:null, history:[] }, o);
+  e.history.unshift({ at:o.date, by:o.author, what:'created' + (o.draft ? ' as Draft' : '') }); S.entries.push(e); return e; }
+
+// Roof repayment history: 14 posted so far, plus one extra payment linked to it
+for (let i = 0; i < 14; i++) { const m = new Date(2025, 9 + i, 15); const d = m.toISOString().slice(0,10);
+  E({ date:d, desc:'Roof repayment', amount:25000, paidBy:'them', category:'Repayment', share:{ exact:25000 }, scheduleId:'s2', author:'schedule' }); }
+E({ date:'2026-07-02', desc:'Roof: extra payment', amount:50000, paidBy:'them', category:'Repayment', share:{ exact:50000 }, scheduleId:'s2', author:'alex' });
+for (const d of ['2026-10-01','2026-11-01','2026-12-01'])
+  E({ date:d, desc:'House contribution', amount:40000, paidBy:'us', category:'House contribution', share:{ exact:40000 }, scheduleId:'s1', author:'schedule' });
+E({ date:'2026-11-04', desc:'Electric (Oct)', amount:13467, paidBy:'us', category:'Utilities', share:{ num:1, den:2 }, author:'alex' });
+E({ date:'2026-11-20', kind:'settlement', desc:'Venmo', amount:30000, from:'them', to:'us', author:'jordan' });
+E({ date:'2026-12-03', desc:'Cleaner', amount:16000, paidBy:'them', category:'Cleaning', share:{ num:1, den:2 }, author:'jordan' });
+const elec = E({ date:'2026-12-05', desc:'Electric (Nov)', amount:15233, paidBy:'us', category:'Utilities', share:{ num:1, den:2 }, author:'agent',
+  source:{ agent:'Claude', chat:'“log this month’s bills”', ynab:'ynab_7f3a…c21' } });
+elec.history.unshift({ at:'2026-12-05', by:'sam', what:'confirmed Draft' });
+const mulch = E({ date:'2026-12-09', desc:'Mulch + plants', amount:8999, paidBy:'us', category:'Garden', share:{ num:1, den:3 }, author:'alex' });
+mulch.flag = { by:'jordan', at:'2026-12-11', note:'I thought we said half for garden stuff?' };
+mulch.history.unshift({ at:'2026-12-11', by:'jordan', what:'flagged: “I thought we said half for garden stuff?”' });
+E({ date:'2026-12-10', desc:'Water (Q4)', amount:21050, paidBy:'them', category:'Utilities', share:{ num:1, den:2 }, author:'jordan' });
+E({ date:'2026-12-12', desc:'Costco run', amount:18742, paidBy:'us', category:'Groceries', share:{ num:1, den:2 }, author:'agent', draft:true,
+  source:{ agent:'Claude', chat:'“anything shared on the Amex?”', ynab:'ynab_91be…04d' } });
+E({ date:'2026-12-12', desc:'Internet', amount:7000, paidBy:'us', category:'Utilities', share:{ num:1, den:2 }, author:'agent', draft:true,
+  source:{ agent:'Claude', chat:'“anything shared on the Amex?”', ynab:'ynab_22d0…9aa' } });
+
+// ---------- ledger rules ----------
+const $ = c => (c < 0 ? '−' : '') + '$' + (Math.abs(c) / 100).toLocaleString('en-US', { minimumFractionDigits:2, maximumFractionDigits:2 });
+const fmtD = d => new Date(d + 'T12:00').toLocaleDateString('en-US', { month:'short', day:'numeric' });
+const who = id => id === 'schedule' ? 'Schedule' : id === 'agent' ? 'Agent' : PEOPLE[id].name;
+const live = () => S.entries.filter(e => !e.deleted);
+const counted = () => live().filter(e => !e.draft);
+// the non-paying Party's Share rounds down; the payer absorbs the remainder
+function owed(e) { if (e.kind === 'settlement') return null;
+  const c = e.share.exact != null ? e.share.exact : Math.floor(e.amount * e.share.num / e.share.den);
+  return { debtor: other(e.paidBy), cents:c }; }
+// positive: Jordan owes Alex & Sam
+function delta(e) { if (e.kind === 'settlement') return e.from === 'them' ? -e.amount : e.amount;
+  const o = owed(e); return o.debtor === 'them' ? o.cents : -o.cents; }
+const balance = () => counted().reduce((s, e) => s + delta(e), 0);
+const myParty = () => PEOPLE[S.me].party;
+function balanceLine(b = balance()) {
+  if (b === 0) return { text:'All square', cls:'' };
+  const debtor = b > 0 ? 'them' : 'us', mine = debtor === myParty();
+  return { amt:Math.abs(b), debtor, text: mine ? `You owe ${PARTIES[other(debtor)]}` : `${PARTIES[debtor]} owes you`, cls: debtor === 'them' ? 'owe-us' : 'owe-them' };
+}
+const shareText = e => e.share.exact != null ? $(e.share.exact) : `${e.share.num}/${e.share.den}`;
+const drafts = () => live().filter(e => e.draft);
+const openFlags = () => live().filter(e => e.flag && !e.flag.resolvedBy);
+function linkedTotal(s) { return counted().filter(e => e.scheduleId === s.id).reduce((t, e) => t + e.amount, 0); }
+function nextDue(s, n = 1) { const out = []; let d = new Date(TODAY + 'T12:00'); d.setDate(d.getDate() + 1);
+  while (out.length < n) { if (d.getDate() === s.day) { const iso = d.toISOString().slice(0,10); if (!s.skip.includes(iso)) out.push(iso); } d.setDate(d.getDate() + 1); }
+  return out; }
+function upcoming() { return S.schedules.filter(s => !s.paused && !(s.end && s.end.total && linkedTotal(s) >= s.end.total))
+  .map(s => ({ s, date: nextDue(s)[0] })).sort((a, b) => a.date.localeCompare(b.date)); }
+function entryIcon(e) { return e.kind === 'settlement' ? '⇄' : e.scheduleId ? '↻' : e.source ? '✦' : '•'; }
+function pills(e) { let h = ''; if (e.draft) h += '<span class="pill draft">Draft</span> ';
+  if (e.flag && !e.flag.resolvedBy) h += '<span class="pill flag">⚑ Flagged</span> ';
+  if (e.source) h += '<span class="pill agent">✦ ' + e.source.agent + '</span> ';
+  if (e.scheduleId) h += '<span class="pill sched">↻ Schedule</span> '; return h; }
+function entrySub(e) { return e.kind === 'settlement' ? `${PARTIES[e.from]} → ${PARTIES[e.to]} · ${who(e.author)}`
+  : `${PARTIES[e.paidBy]} paid · ${e.category} · ${who(e.author)}`; }
+function entryRow(e) { const d = delta(e); const mineOwes = (d < 0) === (myParty() === 'us');
+  const amtLine = e.kind === 'settlement' ? $(e.amount) : (mineOwes ? 'you owe ' : 'owed to you ') + $(owed(e).cents);
+  return `<div class="entry" onclick="openEntry('${e.id}')"><div class="ico">${entryIcon(e)}</div>
+    <div class="grow"><div class="row"><b class="grow">${e.desc}</b><span class="amt">${e.kind === 'settlement' ? '' : $(e.amount)}</span></div>
+    <div class="small mute">${fmtD(e.date)} · ${entrySub(e)}</div>
+    <div class="row small"><span class="grow">${pills(e)}</span><span class="${e.draft ? 'mute' : (mineOwes ? 'owe-them' : 'owe-us')}">${amtLine}</span></div></div></div>`; }
+const byDateDesc = (a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id);
+
+function log(e, what) { e.history.unshift({ at:TODAY, by:S.me, what }); }
+
+// ---------- shared sheets (detail, add expense, settle, flag) ----------
+function openSheet(html) { document.getElementById('sheet').innerHTML = '<div class="grab"></div>' + html; document.getElementById('sheet-wrap').classList.add('open'); }
+function closeSheet() { document.getElementById('sheet-wrap').classList.remove('open'); render(); }
+
+function openEntry(id) { const e = S.entries.find(x => x.id === id); const f = e.flag;
+  const o = owed(e);
+  const canResolve = f && !f.resolvedBy && f.by !== S.me;
+  openSheet(`<div class="pad"><div class="row"><h2 class="grow">${e.desc}</h2><h2>${$(e.amount)}</h2></div>
+    <div class="small mute">${fmtD(e.date)} · ${e.kind === 'settlement' ? 'Settlement' : 'Expense'}</div><div style="margin-top:6px">${pills(e)}</div></div>
+    ${e.draft ? `<div class="card" style="background:#fffbeb"><b>Draft from ${e.source.agent}.</b> <span class="small">Not in the Balance until a Person confirms it.</span>
+       <div class="row" style="margin-top:10px"><button class="btn ok grow" onclick="confirmDraft('${e.id}')">Confirm</button><button class="btn ghost" onclick="del('${e.id}')">Discard</button></div></div>` : ''}
+    ${f && !f.resolvedBy ? `<div class="card" style="background:#fef2f2"><b class="owe-them">⚑ Flagged by ${who(f.by)}</b> <span class="small mute">${fmtD(f.at)}</span>
+       <div>“${f.note}”</div>
+       ${canResolve ? `<label class="f" style="padding:8px 0 0"><input id="resnote" placeholder="How it was resolved (optional)"></label>
+       <button class="btn block" style="margin-top:8px" onclick="resolveFlag('${e.id}')">Resolve Flag</button>`
+       : `<div class="small mute" style="margin-top:6px">Another Person has to resolve it.</div>`}</div>` : ''}
+    ${e.kind === 'settlement'
+      ? `<div class="kv"><span>From</span><b>${PARTIES[e.from]}</b></div><div class="kv"><span>To</span><b>${PARTIES[e.to]}</b></div><div class="kv"><span>Via</span><b>${e.desc}</b></div>`
+      : `<div class="kv"><span>Paid by</span><b>${PARTIES[e.paidBy]}</b></div><div class="kv"><span>Category</span><b>${e.category}</b></div>
+         <div class="kv"><span>${PARTIES[o.debtor]}’s Share</span><b>${shareText(e)} = ${$(o.cents)}</b></div>
+         ${e.scheduleId ? `<div class="kv"><span>Schedule</span><b>${S.schedules.find(s => s.id === e.scheduleId).name}</b></div>` : ''}`}
+    <div class="section-h">Source</div>
+    ${e.source ? `<div class="kv"><span>Agent</span><b>${e.source.agent}</b></div><div class="kv"><span>Chat</span><b>${e.source.chat}</b></div><div class="kv"><span>YNAB</span><b class="small">${e.source.ynab}</b></div>`
+      : `<div class="kv mute"><span>${e.scheduleId && e.author === 'schedule' ? 'Posted by its Schedule' : 'Entered by hand'}</span></div>`}
+    <div class="section-h">History</div>
+    ${e.history.map(h => `<div class="hist small"><b>${who(h.by)}</b> ${h.what} <span class="mute">· ${fmtD(h.at)}</span></div>`).join('')}
+    <div class="pad row">
+      ${!f || f.resolvedBy ? `<button class="btn flag grow" onclick="flagForm('${e.id}')">⚑ Flag</button>` : ''}
+      ${!e.draft ? `<button class="btn ghost grow" onclick="editForm('${e.id}')">Edit</button><button class="btn ghost" onclick="del('${e.id}')">Delete</button>` : ''}
+    </div>`); }
+
+function flagForm(id) { openSheet(`<div class="pad"><h2>What looks wrong?</h2><div class="small mute">Another Person resolves it.</div></div>
+  <label class="f"><textarea id="flagnote" rows="3" placeholder="e.g. this was a personal purchase"></textarea></label>
+  <div class="pad"><button class="btn flag block" onclick="doFlag('${id}')">Flag it</button></div>`);
+  setTimeout(() => document.getElementById('flagnote').focus(), 50); }
+function doFlag(id) { const e = S.entries.find(x => x.id === id); const note = document.getElementById('flagnote').value || '(no note)';
+  e.flag = { by:S.me, at:TODAY, note }; log(e, `flagged: “${note}”`); openEntry(id); }
+function resolveFlag(id) { const e = S.entries.find(x => x.id === id); const note = document.getElementById('resnote').value;
+  Object.assign(e.flag, { resolvedBy:S.me, resolvedAt:TODAY, resolution:note }); log(e, 'resolved Flag' + (note ? `: “${note}”` : '')); openEntry(id); }
+function confirmDraft(id) { const e = S.entries.find(x => x.id === id); e.draft = false; log(e, 'confirmed Draft'); markReviewed(id); openEntry(id); }
+function del(id) { const e = S.entries.find(x => x.id === id); e.deleted = true; log(e, e.draft ? 'discarded Draft' : 'deleted'); closeSheet(); }
+
+let form = null;
+function addExpense(prefill) { const cat = 'Utilities';
+  form = Object.assign({ desc:'', amount:'', paidBy:myParty(), category:cat, mode:'fraction', num:CATEGORIES[cat].num, den:CATEGORIES[cat].den, exact:'', date:TODAY, editId:null }, prefill);
+  drawExpenseForm(); }
+function editForm(id) { const e = S.entries.find(x => x.id === id); if (e.kind === 'settlement') return settleForm(e);
+  addExpense({ desc:e.desc, amount:(e.amount / 100).toFixed(2), paidBy:e.paidBy, category:e.category, date:e.date, editId:id,
+    mode:e.share.exact != null ? 'exact' : 'fraction', num:e.share.num || 1, den:e.share.den || 2, exact:e.share.exact != null ? (e.share.exact / 100).toFixed(2) : '' }); }
+function setCat(c) { form.category = c; const d = CATEGORIES[c];
+  if (d.exact) { form.mode = 'exact'; form.exact = form.amount; } else { form.mode = 'fraction'; form.num = d.num; form.den = d.den; } drawExpenseForm(); }
+function readForm() { for (const k of ['desc','amount','date','num','den','exact']) { const el = document.getElementById('f_' + k); if (el) form[k] = el.value; } }
+function drawExpenseForm() { const cents = Math.round(parseFloat(form.amount || 0) * 100);
+  const share = form.mode === 'exact' ? Math.round(parseFloat(form.exact || 0) * 100) : Math.floor(cents * form.num / form.den);
+  openSheet(`<div class="pad"><h2>${form.editId ? 'Edit' : 'Add'} Expense</h2></div>
+  <label class="f"><span>What</span><input id="f_desc" value="${form.desc}" placeholder="Electric (Dec)" oninput="form.desc=this.value"></label>
+  <label class="f"><span>Amount</span><input id="f_amount" inputmode="decimal" value="${form.amount}" placeholder="0.00" onchange="readForm();drawExpenseForm()"></label>
+  <label class="f"><span>Paid by</span></label>
+  <div class="seg">${['us','them'].map(p => `<button class="${form.paidBy === p ? 'on' : ''}" onclick="readForm();form.paidBy='${p}';drawExpenseForm()">${PARTIES[p]}</button>`).join('')}</div>
+  <label class="f"><span>Category (sets the default Share)</span><select onchange="readForm();setCat(this.value)">
+    ${Object.keys(CATEGORIES).map(c => `<option ${c === form.category ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+  <label class="f"><span>${PARTIES[other(form.paidBy)]}’s Share</span></label>
+  <div class="seg">${['fraction','exact'].map(m => `<button class="${form.mode === m ? 'on' : ''}" onclick="readForm();form.mode='${m}';drawExpenseForm()">${m === 'fraction' ? 'Fraction' : 'Exact amount'}</button>`).join('')}</div>
+  ${form.mode === 'fraction'
+    ? `<div class="row pad" style="padding-top:8px;padding-bottom:0"><input id="f_num" style="width:60px;padding:10px;border-radius:10px;border:1px solid var(--line)" value="${form.num}" onchange="readForm();drawExpenseForm()"> / <input id="f_den" style="width:60px;padding:10px;border-radius:10px;border:1px solid var(--line)" value="${form.den}" onchange="readForm();drawExpenseForm()"></div>`
+    : `<label class="f"><input id="f_exact" inputmode="decimal" value="${form.exact}" placeholder="0.00" onchange="readForm();drawExpenseForm()"></label>`}
+  <div class="pad small">${cents ? `<b>${PARTIES[other(form.paidBy)]} will owe ${$(share)}</b> <span class="mute">(rounded down; payer absorbs the cent)</span>` : '<span class="mute">Enter an amount to see the split</span>'}</div>
+  <label class="f"><span>Date</span><input id="f_date" type="date" value="${form.date}"></label>
+  <div class="pad"><button class="btn block" onclick="saveExpense()">${form.editId ? 'Save' : 'Add Expense'}</button></div>`); }
+function saveExpense() { readForm(); const cents = Math.round(parseFloat(form.amount || 0) * 100); if (!cents || !form.desc) return;
+  const share = form.mode === 'exact' ? { exact:Math.round(parseFloat(form.exact || 0) * 100) } : { num:+form.num, den:+form.den };
+  if (form.editId) { const e = S.entries.find(x => x.id === form.editId);
+    const before = `${$(e.amount)}, ${PARTIES[e.paidBy]} paid, Share ${shareText(e)}`;
+    Object.assign(e, { desc:form.desc, amount:cents, paidBy:form.paidBy, category:form.category, share, date:form.date });
+    log(e, `edited: ${before} → ${$(e.amount)}, ${PARTIES[e.paidBy]} paid, Share ${shareText(e)}`); openEntry(e.id); return; }
+  const e = E({ date:form.date, desc:form.desc, amount:cents, paidBy:form.paidBy, category:form.category, share, author:S.me });
+  markReviewed(e.id); closeSheet(); }
+
+function settleForm(existing) { const b = balance(), debtor = b >= 0 ? 'them' : 'us';
+  const st = existing ? { from:existing.from, amt:(existing.amount / 100).toFixed(2), via:existing.desc } : { from:debtor, amt:(Math.abs(b) / 100).toFixed(2), via:'Venmo' };
+  window._st = st;
+  const draw = () => openSheet(`<div class="pad"><h2>${existing ? 'Edit' : 'Record'} Settlement</h2>
+    <div class="small mute">Enter what was actually sent. Partial is fine.</div></div>
+    <label class="f"><span>From</span></label>
+    <div class="seg">${['us','them'].map(p => `<button class="${_st.from === p ? 'on' : ''}" onclick="_st.amt=document.getElementById('s_amt').value;_st.from='${p}';_redraw()">${PARTIES[p]}</button>`).join('')}</div>
+    <div class="pad small mute" style="padding-bottom:0">to ${PARTIES[other(_st.from)]}</div>
+    <label class="f"><span>Amount sent</span><input id="s_amt" inputmode="decimal" value="${_st.amt}"></label>
+    <label class="f"><span>Via</span><select id="s_via">${['Venmo','Zelle','Cash','Other'].map(v => `<option ${v === _st.via ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <div class="pad small mute">Current Balance: ${balanceLine().text} ${$(Math.abs(b))}</div>
+    <div class="pad"><button class="btn ok block" onclick="saveSettle('${existing ? existing.id : ''}')">${existing ? 'Save' : 'Record Settlement'}</button></div>`);
+  window._redraw = draw; draw(); }
+function saveSettle(id) { const amt = Math.round(parseFloat(document.getElementById('s_amt').value || 0) * 100); if (!amt) return;
+  const via = document.getElementById('s_via').value;
+  if (id) { const e = S.entries.find(x => x.id === id); const before = `${$(e.amount)} ${PARTIES[e.from]}→${PARTIES[e.to]}`;
+    Object.assign(e, { amount:amt, from:_st.from, to:other(_st.from), desc:via }); log(e, `edited: ${before} → ${$(amt)} ${PARTIES[e.from]}→${PARTIES[e.to]}`); openEntry(id); return; }
+  const e = E({ date:TODAY, kind:'settlement', desc:via, amount:amt, from:_st.from, to:other(_st.from), author:S.me }); markReviewed(e.id); closeSheet(); }
+
+function scheduleSheet(id) { const s = S.schedules.find(x => x.id === id); const t = linkedTotal(s); const linked = counted().filter(e => e.scheduleId === id).sort(byDateDesc);
+  openSheet(`<div class="pad"><h2>${s.name}</h2><div class="small mute">${$(s.amount)} on day ${s.day} each month · ${PARTIES[s.paidBy]} pays, ${PARTIES[other(s.paidBy)]} owes it all</div></div>
+    ${s.end && s.end.total ? `<div class="card"><div class="row"><b class="grow">${$(t)} of ${$(s.end.total)}</b><span class="mute small">${$(s.end.total - t)} left</span></div>
+       <div class="bar" style="margin-top:8px"><i style="width:${Math.min(100, t / s.end.total * 100)}%"></i></div>
+       <div class="small mute" style="margin-top:6px">≈ ${Math.ceil((s.end.total - t) / s.amount)} more postings. Extra payments linked here count toward the total.</div></div>` : ''}
+    <div class="section-h">Next due dates</div>
+    ${nextDue(s, 3).map(d => `<div class="kv"><span>${fmtD(d)}</span><span class="mute small">${s.paused ? 'paused' : $(s.amount)}</span></div>`).join('')}
+    <div class="pad row"><button class="btn ghost grow" onclick="S.schedules.find(x=>x.id==='${id}').paused=${!s.paused};scheduleSheet('${id}')">${s.paused ? 'Resume' : 'Pause'}</button>
+      <button class="btn ghost grow" onclick="S.schedules.find(x=>x.id==='${id}').skip.push('${nextDue(s)[0]}');scheduleSheet('${id}')">Skip ${fmtD(nextDue(s)[0])}</button></div>
+    <div class="section-h">Linked Expenses (${linked.length})</div>${linked.map(entryRow).join('')}`); }
+
+// ---------- Variant A: balance hero + one feed + FAB ----------
+function VariantA() { const bl = balanceLine(); const attention = drafts().length + openFlags().length;
+  let h = `<div class="a-hero"><div class="small" style="opacity:.7">${PARTIES.us} ⇄ ${PARTIES.them}</div>
+    <div style="margin-top:10px;opacity:.85">${bl.text}</div><div class="big">${bl.amt ? $(bl.amt) : '—'}</div>
+    <button class="btn" style="background:#fff;color:var(--ink);margin-top:12px" onclick="settleForm()">Record Settlement</button></div>`;
+  if (attention) h += `<div class="card" style="background:#fffbeb" onclick="document.getElementById('a-att').scrollIntoView({behavior:'smooth'})">
+    <b>${drafts().length} Drafts to confirm · ${openFlags().length} open Flags</b><div class="small mute">They’re pinned at the top of the feed</div></div>`;
+  h += `<div class="section-h">Coming up</div><div class="a-chips">${upcoming().map(({ s, date }) => {
+      const t = linkedTotal(s); return `<div class="a-chip" onclick="scheduleSheet('${s.id}')"><div class="small mute">${fmtD(date)}</div><b>${s.name}</b><div class="small">${$(s.amount)}</div>
+      ${s.end && s.end.total ? `<div class="bar" style="margin-top:6px"><i style="width:${t / s.end.total * 100}%"></i></div><div class="tiny mute">${$(s.end.total - t)} left</div>` : ''}</div>`; }).join('')}</div>`;
+  const pinned = live().filter(e => e.draft || (e.flag && !e.flag.resolvedBy)).sort(byDateDesc);
+  if (pinned.length) h += `<div class="section-h" id="a-att">Needs a look</div>` + pinned.map(entryRow).join('');
+  const rest = live().filter(e => !pinned.includes(e)).sort(byDateDesc); let month = '';
+  for (const e of rest) { const m = new Date(e.date + 'T12:00').toLocaleDateString('en-US', { month:'long', year:'numeric' });
+    if (m !== month) { h += `<div class="section-h">${m}</div>`; month = m; } h += entryRow(e); }
+  h += `<button class="fab" onclick="document.getElementById('fabmenu').classList.toggle('open')">+</button>`;
+  document.getElementById('fabmenu').innerHTML = `<button class="btn" onclick="this.parentNode.classList.remove('open');addExpense()">Expense</button>
+    <button class="btn ok" onclick="this.parentNode.classList.remove('open');settleForm()">Settlement</button>`;
+  return h; }
+
+// ---------- Variant B: tabbed app (Home / Activity / Schedules / Add) ----------
+let bTab = 'home', bFilter = 'all';
+function VariantB() { const bl = balanceLine(); let h = '';
+  if (bTab === 'home') {
+    h += `<div class="b-top"><div class="small mute">Hi ${PEOPLE[S.me].name}</div></div>
+      <div class="card" style="text-align:center;padding:24px"><div class="mute">${bl.text}</div><div style="font-size:36px;font-weight:800" class="${bl.cls}">${bl.amt ? $(bl.amt) : '—'}</div>
+      <div class="row" style="margin-top:12px"><button class="btn ok grow" onclick="settleForm()">Settle up</button><button class="btn ghost grow" onclick="bTab='activity';render()">See activity</button></div></div>`;
+    if (drafts().length) h += `<div class="section-h">Drafts to confirm (${drafts().length})</div>` + drafts().sort(byDateDesc).map(e => `<div class="card"><div class="row"><b class="grow">${e.desc}</b><b>${$(e.amount)}</b></div>
+       <div class="small mute">${fmtD(e.date)} · ${e.category} · ${PARTIES[other(e.paidBy)]} owes ${$(owed(e).cents)} · ✦ ${e.source.agent}</div>
+       <div class="row" style="margin-top:10px"><button class="btn ok grow" onclick="confirmDraft('${e.id}');closeSheet()">Confirm</button><button class="btn ghost" onclick="openEntry('${e.id}')">Details</button></div></div>`).join('');
+    if (openFlags().length) h += `<div class="section-h">Open Flags (${openFlags().length})</div>` + openFlags().map(e => `<div class="card" onclick="openEntry('${e.id}')" style="border-left:4px solid var(--flag)">
+       <div class="row"><b class="grow">${e.desc}</b><b>${$(e.amount)}</b></div><div class="small">“${e.flag.note}” <span class="mute">— ${who(e.flag.by)}</span></div></div>`).join('');
+    h += `<div class="section-h">Next up</div>` + upcoming().slice(0, 2).map(({ s, date }) => `<div class="card row" onclick="scheduleSheet('${s.id}')"><div class="ico">↻</div><div class="grow"><b>${s.name}</b><div class="small mute">${fmtD(date)}</div></div><b>${$(s.amount)}</b></div>`).join('');
+    h += `<div class="section-h">Latest</div>` + live().filter(e => !e.draft).sort(byDateDesc).slice(0, 3).map(entryRow).join('');
+  } else if (bTab === 'activity') {
+    const F = { all:['All', e => true], exp:['Expenses', e => e.kind === 'expense'], set:['Settlements', e => e.kind === 'settlement'],
+                flag:['Flagged', e => e.flag && !e.flag.resolvedBy], draft:['Drafts', e => e.draft], agent:['From agents', e => !!e.source] };
+    h += `<div class="b-top"><h1>Activity</h1></div><div class="b-filters">${Object.entries(F).map(([k, [n]]) => `<button class="${bFilter === k ? 'on' : ''}" onclick="bFilter='${k}';render()">${n}</button>`).join('')}</div>`;
+    h += live().filter(F[bFilter][1]).sort(byDateDesc).map(entryRow).join('') || '<div class="pad mute">Nothing here</div>';
+  } else if (bTab === 'schedules') {
+    h += `<div class="b-top"><h1>Schedules</h1></div>` + S.schedules.map(s => { const t = linkedTotal(s);
+      return `<div class="card" onclick="scheduleSheet('${s.id}')"><div class="row"><b class="grow">${s.name}</b><b>${$(s.amount)}/mo</b></div>
+        <div class="small mute">${PARTIES[other(s.paidBy)]} owes ${PARTIES[s.paidBy]} · next ${s.paused ? 'paused' : fmtD(nextDue(s)[0])}</div>
+        ${s.end && s.end.total ? `<div class="bar" style="margin-top:10px"><i style="width:${t / s.end.total * 100}%"></i></div><div class="row small" style="margin-top:4px"><span class="grow">${$(t)} paid</span><b>${$(s.end.total - t)} left</b></div>` : ''}</div>`; }).join('');
+  } else if (bTab === 'add') {
+    h += `<div class="b-top"><h1>Add</h1></div>
+      <div class="card" onclick="addExpense()"><b>Expense</b><div class="small mute">Someone paid for something shared</div></div>
+      <div class="card" onclick="settleForm()"><b>Settlement</b><div class="small mute">Money sent between ${PARTIES.us} and ${PARTIES.them}</div></div>
+      <div class="pad small mute">Most Expenses should arrive as agent Drafts; this is for the rest.</div>`;
+  }
+  const badge = drafts().length + openFlags().length;
+  h += `<nav class="b-nav">${[['home','⌂','Home'],['activity','☰','Activity' + (badge ? ` (${badge})` : '')],['schedules','↻','Schedules'],['add','＋','Add']]
+    .map(([k, i, n]) => `<button class="${bTab === k ? 'on' : ''}" onclick="bTab='${k}';render()"><b>${i}</b>${n}</button>`).join('')}</nav>`;
+  return h; }
+
+// ---------- Variant C: review queue, one card at a time ----------
+function markReviewed(id) { (S.reviewed[S.me] = S.reviewed[S.me] || new Set()).add(id); }
+function queue() { const seen = S.lastSeen[S.me], done = S.reviewed[S.me] || new Set();
+  return live().filter(e => !done.has(e.id) && (e.draft || (e.flag && !e.flag.resolvedBy && e.flag.by !== S.me) ||
+    (e.date > seen && e.author !== S.me))).sort((a, b) => a.date.localeCompare(b.date)); }
+function VariantC() { const bl = balanceLine(); const q = queue();
+  let h = `<div class="c-top row"><div class="grow"><div class="small mute">${bl.text}</div><b class="${bl.cls}" style="font-size:20px">${bl.amt ? $(bl.amt) : 'All square'}</b></div>
+    <button class="btn ghost" onclick="settleForm()">Settle</button><button class="btn" onclick="addExpense()">＋</button></div>`;
+  if (q.length) { const e = q[0], o = owed(e), d = delta(e), mineOwes = (d < 0) === (myParty() === 'us');
+    const kind = e.draft ? 'Draft to confirm' : e.flag && !e.flag.resolvedBy ? `Flagged by ${who(e.flag.by)}` : `New since ${fmtD(S.lastSeen[S.me])}`;
+    h += `<div class="pad small mute" style="padding-bottom:0">${q.length} to check · ${kind}</div>
+      <div class="c-card"><div class="small mute">${fmtD(e.date)} · ${e.kind === 'settlement' ? 'Settlement' : e.category}</div>
+      <h2 style="margin:4px 0 10px">${e.desc}</h2><div class="amt">${$(e.amount)}</div>
+      <div style="margin-top:6px">${e.kind === 'settlement' ? `${PARTIES[e.from]} sent ${PARTIES[e.to]}` :
+        `${PARTIES[e.paidBy]} paid · <b class="${mineOwes ? 'owe-them' : 'owe-us'}">${mineOwes ? 'you owe' : 'you’re owed'} ${$(o.cents)}</b> (${shareText(e)})`}</div>
+      <div class="small mute" style="margin-top:8px">${e.source ? `✦ ${e.source.agent} from ${e.source.chat} · YNAB ${e.source.ynab}` : `by ${who(e.author)}`}</div>
+      ${e.flag && !e.flag.resolvedBy ? `<div class="small" style="margin-top:10px;color:var(--flag)">⚑ “${e.flag.note}”</div>` : ''}
+      <div class="c-actions">
+        ${e.draft ? `<button class="btn ok" onclick="confirmDraft('${e.id}');closeSheet()">✓ Confirm</button><button class="btn ghost" onclick="del('${e.id}')">Discard</button>`
+        : e.flag && !e.flag.resolvedBy ? `<button class="btn ok" onclick="openEntry('${e.id}')">Resolve…</button><button class="btn ghost" onclick="markReviewed('${e.id}');render()">Later</button>`
+        : `<button class="btn ok" onclick="markReviewed('${e.id}');render()">✓ Looks right</button><button class="btn flag" onclick="markReviewed('${e.id}');flagForm('${e.id}')">⚑ Flag</button>`}
+      </div><button class="btn ghost block" style="margin-top:10px;background:none" onclick="openEntry('${e.id}')">Details & History</button></div>`;
+  } else h += `<div class="c-card" style="text-align:center"><div style="font-size:40px">✓</div><h2>All caught up</h2><div class="mute small">Nothing new since you last checked.</div></div>`;
+  h += `<details><summary>Coming up (${upcoming().length})</summary>${upcoming().map(({ s, date }) => { const t = linkedTotal(s);
+      return `<div class="kv" onclick="scheduleSheet('${s.id}')"><span>${fmtD(date)} · ${s.name}${s.end && s.end.total ? ` <span class="small mute">${$(s.end.total - t)} left</span>` : ''}</span><b>${$(s.amount)}</b></div>`; }).join('')}</details>
+    <details><summary>Everything (${live().length})</summary>${live().sort(byDateDesc).map(entryRow).join('')}</details>`;
+  return h; }
+
+// ---------- prototype chrome ----------
+const keys = Object.keys(VARIANTS);
+let variant = new URLSearchParams(location.search).get('variant') || 'A'; if (!VARIANTS[variant]) variant = 'A';
+function cycle(dir) { variant = keys[(keys.indexOf(variant) + dir + keys.length) % keys.length];
+  const u = new URL(location); u.searchParams.set('variant', variant); history.replaceState(null, '', u); render(); }
+addEventListener('keydown', ev => { if (ev.target.closest('input,textarea,select,[contenteditable]')) return;
+  if (ev.key === 'ArrowLeft') cycle(-1); if (ev.key === 'ArrowRight') cycle(1); if (ev.key === 'Escape') closeSheet(); });
+document.getElementById('as').innerHTML = Object.entries(PEOPLE).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join('');
+function render() { document.getElementById('vlabel').textContent = `${variant} (${VARIANTS[variant]})`;
+  document.getElementById('fabmenu').innerHTML = ''; document.getElementById('fabmenu').classList.remove('open');
+  document.getElementById('app').innerHTML = { A:VariantA, B:VariantB, C:VariantC }[variant]();
+  const bl = balanceLine();
+  document.getElementById('state').textContent = JSON.stringify({
+    viewingAs: PEOPLE[S.me].name + ' (' + PARTIES[myParty()] + ')', balance: bl.amt ? `${PARTIES[bl.debtor]} owes ${$(bl.amt)}` : 'square',
+    drafts: drafts().map(e => e.desc), openFlags: openFlags().map(e => `${e.desc} (by ${who(e.flag.by)})`),
+    reviewQueue: queue().map(e => e.desc),
+    schedules: S.schedules.map(s => ({ name:s.name, next:s.paused ? 'paused' : nextDue(s)[0], linked:$(linkedTotal(s)), ...(s.end ? { left:$(s.end.total - linkedTotal(s)) } : {}), skip:s.skip })),
+    deleted: S.entries.filter(e => e.deleted).map(e => e.desc),
+  }, null, 2); }
+render();
+</script>
+</body>
+</html>
