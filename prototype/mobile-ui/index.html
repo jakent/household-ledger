@@ -15,6 +15,13 @@
 <style>
   html { font-size:calc(16px * var(--scale, 1)); }
   .aa { border:0; background:#eef0f3; color:var(--ink); border-radius:10px; padding:6px 10px; font-weight:700; }
+  html.bold body, html.bold button, html.bold input { font-weight:600; } html.bold b, html.bold h1, html.bold h2 { font-weight:800; }
+  html.contrast { --mute:#33363c; --line:#9aa0a8; } html.contrast .pill { color:#1b1d21; border:1px solid #1b1d21; }
+  .toggle { width:48px; height:28px; border-radius:99px; border:0; background:#c9ccd2; position:relative; flex:none; }
+  .toggle::after { content:""; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff; transition:left .15s; }
+  .toggle.on { background:var(--ok); } .toggle.on::after { left:23px; }
+  .set-row { display:flex; align-items:center; gap:10px; padding:14px 16px; background:#fff; border-bottom:1px solid var(--line); }
+  .soon { font-size:0.6875rem; font-weight:700; color:var(--warn); background:#fef3c7; border-radius:6px; padding:1px 6px; }
   :root { --ink:#1b1d21; --mute:#6b7079; --line:#e4e6ea; --bg:#f6f7f9; --card:#fff;
           --us:#2f6fdf; --them:#c2410c; --ok:#15803d; --warn:#b45309; --flag:#dc2626; }
   * { box-sizing:border-box; }
@@ -126,6 +133,7 @@ const S = {
   me: 'sam',
   lastSeen: { alex:'2026-12-10', sam:'2026-12-08', jordan:'2026-12-12' },
   textSize: { alex:1, sam:1, jordan:1 },   // per Person, kept with their login
+  prefs: { alex:{}, sam:{}, jordan:{} },   // bold, contrast
   reviewed: {},   // personId -> Set of entry ids checked off (variant C)
   schedules: [
     { id:'s1', name:'House contribution', paidBy:'us', amount:40000, day:1, category:'House contribution', end:null, paused:false, skip:[] },
@@ -222,7 +230,9 @@ function textSizeSheet() { const cur = S.textSize[S.me];
       onclick="S.textSize[S.me]=${v};applySize();textSizeSheet()">${v === cur ? '✓ ' : ''}${n}</button></div>`).join('')}
     <div class="section-h">Preview</div>${entryRow(live().sort(byDateDesc)[0])}
     <div class="pad"><button class="btn block" onclick="closeSheet()">Done</button></div>`); }
-function applySize() { document.documentElement.style.setProperty('--scale', S.textSize[S.me]); }
+function applySize() { const d = document.documentElement, p = S.prefs[S.me];
+  d.style.setProperty('--scale', S.textSize[S.me]);
+  d.classList.toggle('bold', !!p.bold); d.classList.toggle('contrast', !!p.contrast); }
 function log(e, what) { e.history.unshift({ at:TODAY, by:S.me, what }); }
 
 // ---------- shared sheets (detail, add expense, settle, flag) ----------
@@ -425,7 +435,7 @@ function monthFeed(list) { let h = '', month = '';
 function VariantD() { const bl = balanceLine(); let h = '';
   const pinned = live().filter(e => e.draft || (e.flag && !e.flag.resolvedBy)).sort(byDateDesc);
   if (dTab === 'home') {
-    h += `<div class="a-hero"><div class="row"><div class="small grow" style="opacity:.7">${PARTIES.us} ⇄ ${PARTIES.them}</div>${aa()}</div>
+    h += `<div class="a-hero"><div class="row"><div class="small grow" style="opacity:.7">${PARTIES.us} ⇄ ${PARTIES.them}</div></div>
       <div style="margin-top:10px;opacity:.85">${bl.text}</div><div class="big">${bl.amt ? $(bl.amt) : '—'}</div>
       <button class="btn" style="background:#fff;color:var(--ink);margin-top:12px" onclick="settleForm()">Record Settlement</button></div>`;
     if (pinned.length) h += `<div class="section-h">Needs a look (${pinned.length})</div>` + pinned.map(entryRow).join('');
@@ -439,22 +449,46 @@ function VariantD() { const bl = balanceLine(); let h = '';
     const F = { all:['All', e => true], exp:['Expenses', e => e.kind === 'expense'], set:['Settlements', e => e.kind === 'settlement'],
                 flag:['Flagged', e => e.flag && !e.flag.resolvedBy], draft:['Drafts', e => e.draft], agent:['From agents', e => !!e.source],
                 notes:['With notes', e => e.notes.some(n => !n.deleted)] };
-    h += `<div class="b-top row"><h1 class="grow">Activity</h1>${aa()}</div>${searchBox()}<div class="b-filters">${Object.entries(F).map(([k, [n]]) =>
+    h += `<div class="b-top row"><h1 class="grow">Activity</h1></div>${searchBox()}<div class="b-filters">${Object.entries(F).map(([k, [n]]) =>
       `<button class="${dFilter === k ? 'on' : ''}" onclick="dFilter='${k}';render()">${n}</button>`).join('')}</div>`;
     h += monthFeed(live().filter(F[dFilter][1]).filter(matches).sort(byDateDesc)) || '<div class="pad mute">Nothing here</div>';
   } else if (dTab === 'schedules') {
-    h += `<div class="b-top row"><h1 class="grow">Schedules</h1>${aa()}</div>` + S.schedules.map(s => { const t = linkedTotal(s);
+    h += `<div class="b-top row"><h1 class="grow">Schedules</h1></div>` + S.schedules.map(s => { const t = linkedTotal(s);
       return `<div class="card" onclick="scheduleSheet('${s.id}')"><div class="row"><b class="grow">${s.name}</b><b>${$(s.amount)}/mo</b></div>
         <div class="small mute">${PARTIES[other(s.paidBy)]} owes ${PARTIES[s.paidBy]} · next ${s.paused ? 'paused' : fmtD(nextDue(s)[0])}</div>
         ${s.end && s.end.total ? `<div class="bar" style="margin-top:10px"><i style="width:${t / s.end.total * 100}%"></i></div><div class="row small" style="margin-top:4px"><span class="grow">${$(t)} paid</span><b>${$(s.end.total - t)} left</b></div>` : ''}</div>`; }).join('');
+  } else if (dTab === 'settings') { h += settingsPage();
   } else {
-    h += `<div class="b-top row"><h1 class="grow">Add</h1>${aa()}</div>
+    h += `<div class="b-top row"><h1 class="grow">Add</h1></div>
       <div class="card" onclick="addExpense()"><b>Expense</b><div class="small mute">Someone paid for something shared</div></div>
       <div class="card" onclick="settleForm()"><b>Settlement</b><div class="small mute">Money sent between ${PARTIES.us} and ${PARTIES.them}</div></div>`;
   }
-  h += `<nav class="b-nav">${[['home','⌂','Home' + (pinned.length ? ` (${pinned.length})` : '')],['activity','☰','Activity'],['schedules','↻','Schedules'],['add','＋','Add']]
+  h += `<nav class="b-nav">${[['home','⌂','Home' + (pinned.length ? ` (${pinned.length})` : '')],['activity','☰','Activity'],['schedules','↻','Schedules'],['add','＋','Add'],['settings','⚙','Settings']]
     .map(([k, i, n]) => `<button class="${dTab === k ? 'on' : ''}" onclick="dTab='${k}';window.scrollTo(0,0);render()"><b>${i}</b>${n}</button>`).join('')}</nav>`;
   return h; }
+
+// ---------- Settings (variant D's fifth tab) ----------
+function settingsPage() { const me = PEOPLE[S.me], p = S.prefs[S.me], cur = S.textSize[S.me];
+  const tog = (k, label, sub) => `<div class="set-row"><div class="grow"><div>${label}</div><div class="small mute">${sub}</div></div>
+    <button class="toggle ${p[k] ? 'on' : ''}" onclick="S.prefs[S.me].${k}=${!p[k]};render()" aria-pressed="${!!p[k]}"></button></div>`;
+  const link = (label, sub, soon) => `<div class="set-row"><div class="grow"><div>${label} ${soon ? '<span class="soon">placeholder</span>' : ''}</div>${sub ? `<div class="small mute">${sub}</div>` : ''}</div><span class="mute">›</span></div>`;
+  return `<div class="b-top"><h1>Settings</h1><div class="small mute">${me.name} · ${PARTIES[me.party]}</div></div>
+    <div class="section-h">Display <span style="text-transform:none;font-weight:400">· just for you, on every device</span></div>
+    <div class="set-row" style="display:block"><div>Text size</div><div class="small mute">Starts from your phone’s own text size</div>
+      <div class="seg" style="margin:10px 0 0">${SIZES.map(([v, n]) => `<button class="${v === cur ? 'on' : ''}" style="font-size:${0.7 + v * 0.3}rem"
+        onclick="S.textSize[S.me]=${v};render()">A<span class="tiny" style="display:block;font-weight:400">${n}</span></button>`).join('')}</div></div>
+    ${tog('bold', 'Bold text', 'Heavier letters everywhere')}
+    ${tog('contrast', 'Higher contrast', 'Darker grey text and stronger lines')}
+    <div class="section-h">Preview</div>${entryRow(live().sort(byDateDesc)[0])}
+    <div class="section-h">Household</div>
+    ${link('Parties and People', `${PARTIES.us} (Alex, Sam) · ${PARTIES.them} (Jordan)`, true)}
+    ${link('Categories and default Shares', Object.entries(CATEGORIES).slice(0, 3).map(([c, d]) => `${c} ${d.exact ? 'exact' : d.num + '/' + d.den}`).join(' · ') + ' …', true)}
+    ${link('Schedules', 'Also on the Schedules tab', false)}
+    <div class="section-h">Agents</div>
+    ${link('Connected agents', 'Claude (connector) · last used Dec 12', true)}
+    <div class="section-h">Account</div>
+    ${link('Signed-in devices', 'iPhone · since Sep 3', true)}
+    <div class="pad"><button class="btn ghost block" style="color:var(--flag)">Sign out</button></div>`; }
 
 // ---------- Variant C: review queue, one card at a time ----------
 function markReviewed(id) { (S.reviewed[S.me] = S.reviewed[S.me] || new Set()).add(id); }
