@@ -38,6 +38,10 @@ _Avoid_: Recurring expense, subscription, template
 A date on which a Schedule should post an Expense. Each due date produces at most one Expense, dated that day, even if it is posted late.
 _Avoid_: Run, occurrence, billing date
 
+**Entry**:
+An Expense or a Settlement: anything that moves the Balance. Drafts, Sources, Flags, Notes and History all attach to Entries.
+_Avoid_: Record, transaction, item
+
 **Settlement**:
 A recorded payment from one Party to another (usually through a payment app) that reduces the Balance by its actual amount.
 _Avoid_: Settle-up, payment, reimbursement
@@ -69,5 +73,5 @@ A remark a Person or agent adds to an Expense or Settlement, kept in a thread wi
 _Avoid_: Comment, memo, description
 
 **History**:
-The record of every change to an Expense or Settlement: who changed it, when, and its values before and after. Deleted entries stay in History.
+The record of every change to an Entry, Schedule or Note: who changed it, when, through what (the UI, an agent, a Schedule, the import), and its values before and after. Deleted Entries stay in History.
 _Avoid_: Log, changelog
