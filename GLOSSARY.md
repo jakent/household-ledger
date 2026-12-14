@@ -61,8 +61,12 @@ Where an Expense or Settlement came from: the agent and chat that drafted it, an
 _Avoid_: Origin, metadata
 
 **Flag**:
-A Person's mark on an Expense or Settlement saying it looks wrong, open until another Person resolves it.
+A Person's mark on an Expense or Settlement saying it looks wrong, explained by a Note and open until another Person resolves it.
 _Avoid_: Dispute, report, comment
+
+**Note**:
+A remark a Person or agent adds to an Expense or Settlement, kept in a thread with its author and time. Only its author can edit or delete it, and both are recorded in History.
+_Avoid_: Comment, memo, description
 
 **History**:
 The record of every change to an Expense or Settlement: who changed it, when, and its values before and after. Deleted entries stay in History.
