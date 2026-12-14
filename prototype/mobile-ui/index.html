@@ -130,7 +130,7 @@ const S = {
   ],
   entries: [],
 };
-function E(o) { const e = Object.assign({ id:'e'+(seq++), kind:'expense', draft:false, deleted:false, flag:null, source:null, scheduleId:null, history:[] }, o);
+function E(o) { const e = Object.assign({ id:'e'+(seq++), kind:'expense', draft:false, deleted:false, flag:null, source:null, scheduleId:null, history:[], notes:[] }, o);
   e.history.unshift({ at:o.date, by:o.author, what:'created' + (o.draft ? ' as Draft' : '') }); S.entries.push(e); return e; }
 
 // Roof repayment history: 14 posted so far, plus one extra payment linked to it
@@ -148,7 +148,8 @@ elec.history.unshift({ at:'2026-12-05', by:'sam', what:'confirmed Draft' });
 const mulch = E({ date:'2026-12-09', desc:'Mulch + plants', amount:8999, paidBy:'us', category:'Garden', share:{ num:1, den:3 }, author:'alex' });
 mulch.flag = { by:'jordan', at:'2026-12-11', note:'I thought we said half for garden stuff?' };
 mulch.history.unshift({ at:'2026-12-11', by:'jordan', what:'flagged: “I thought we said half for garden stuff?”' });
-E({ date:'2026-12-10', desc:'Water (Q4)', amount:21050, paidBy:'them', category:'Utilities', share:{ num:1, den:2 }, author:'jordan' });
+E({ date:'2026-12-10', desc:'Water (Q4)', amount:21050, paidBy:'them', category:'Utilities', share:{ num:1, den:2 }, author:'jordan',
+  notes:[{ by:'jordan', at:'2026-12-10', text:'Covers Oct–Dec. Bill was higher because of the leak in the garden hose.' }] });
 E({ date:'2026-12-12', desc:'Costco run', amount:18742, paidBy:'us', category:'Groceries', share:{ num:1, den:2 }, author:'agent', draft:true,
   source:{ agent:'Claude', chat:'“anything shared on the Amex?”', ynab:'ynab_91be…04d' } });
 E({ date:'2026-12-12', desc:'Internet', amount:7000, paidBy:'us', category:'Utilities', share:{ num:1, den:2 }, author:'agent', draft:true,
@@ -184,7 +185,7 @@ function nextDue(s, n = 1) { const out = []; let d = new Date(TODAY + 'T12:00');
 function upcoming() { return S.schedules.filter(s => !s.paused && !(s.end && s.end.total && linkedTotal(s) >= s.end.total))
   .map(s => ({ s, date: nextDue(s)[0] })).sort((a, b) => a.date.localeCompare(b.date)); }
 function entryIcon(e) { return e.kind === 'settlement' ? '⇄' : e.scheduleId ? '↻' : e.source ? '✦' : '•'; }
-function pills(e) { let h = ''; if (e.draft) h += '<span class="pill draft">Draft</span> ';
+function pills(e) { let h = e.notes.length ? `<span class="pill">💬 ${e.notes.length}</span> ` : ''; if (e.draft) h += '<span class="pill draft">Draft</span> ';
   if (e.flag && !e.flag.resolvedBy) h += '<span class="pill flag">⚑ Flagged</span> ';
   if (e.source) h += '<span class="pill agent">✦ ' + e.source.agent + '</span> ';
   if (e.scheduleId) h += '<span class="pill sched">↻ Schedule</span> '; return h; }
@@ -198,6 +199,16 @@ function entryRow(e) { const d = delta(e); const mineOwes = (d < 0) === (myParty
     <div class="row small"><span class="grow">${pills(e)}</span><span class="${e.draft ? 'mute' : (mineOwes ? 'owe-them' : 'owe-us')}">${amtLine}</span></div></div></div>`; }
 const byDateDesc = (a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id);
 
+// search: words in the description, Category, notes, Source chat, payer, author, amount
+let query = '';
+function matches(e) { if (!query.trim()) return true;
+  const hay = [e.desc, e.category, e.kind, ...e.notes.map(n => n.text), e.source && e.source.chat, e.paidBy && PARTIES[e.paidBy],
+    e.from && PARTIES[e.from], who(e.author), $(e.amount), (e.amount / 100).toFixed(2), fmtD(e.date)].join(' ').toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w.replace(/^\$/, ''))); }
+const searchBox = (ph = 'Search descriptions, notes, amounts…') => `<div style="padding:4px 12px 10px"><input id="q" type="search" value="${query.replace(/"/g, '&quot;')}" placeholder="🔍 ${ph}"
+  style="width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff" oninput="query=this.value;render()"></div>`;
+function searchResults() { const r = live().filter(matches).sort(byDateDesc);
+  return `<div class="section-h">${r.length} match${r.length === 1 ? '' : 'es'}</div>` + (r.map(entryRow).join('') || '<div class="pad mute">Nothing matches</div>'); }
 function log(e, what) { e.history.unshift({ at:TODAY, by:S.me, what }); }
 
 // ---------- shared sheets (detail, add expense, settle, flag) ----------
@@ -224,6 +235,9 @@ function openEntry(id) { const e = S.entries.find(x => x.id === id); const f = e
     <div class="section-h">Source</div>
     ${e.source ? `<div class="kv"><span>Agent</span><b>${e.source.agent}</b></div><div class="kv"><span>Chat</span><b>${e.source.chat}</b></div><div class="kv"><span>YNAB</span><b class="small">${e.source.ynab}</b></div>`
       : `<div class="kv mute"><span>${e.scheduleId && e.author === 'schedule' ? 'Posted by its Schedule' : 'Entered by hand'}</span></div>`}
+    <div class="section-h">Notes</div>
+    ${e.notes.map(n => `<div class="hist small" style="border-left-color:var(--us)"><b>${who(n.by)}</b> <span class="mute">· ${fmtD(n.at)}</span><div>${n.text}</div></div>`).join('') || '<div class="kv mute small"><span>No notes yet</span></div>'}
+    <div class="row" style="padding:6px 16px"><input id="notetext" class="grow" style="font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px" placeholder="Add a note…"><button class="btn" onclick="addNote('${e.id}')">Add</button></div>
     <div class="section-h">History</div>
     ${e.history.map(h => `<div class="hist small"><b>${who(h.by)}</b> ${h.what} <span class="mute">· ${fmtD(h.at)}</span></div>`).join('')}
     <div class="pad row">
@@ -231,6 +245,8 @@ function openEntry(id) { const e = S.entries.find(x => x.id === id); const f = e
       ${!e.draft ? `<button class="btn ghost grow" onclick="editForm('${e.id}')">Edit</button><button class="btn ghost" onclick="del('${e.id}')">Delete</button>` : ''}
     </div>`); }
 
+function addNote(id) { const e = S.entries.find(x => x.id === id); const t = document.getElementById('notetext').value.trim(); if (!t) return;
+  e.notes.push({ by:S.me, at:TODAY, text:t }); log(e, `added a note: “${t}”`); openEntry(id); }
 function flagForm(id) { openSheet(`<div class="pad"><h2>What looks wrong?</h2><div class="small mute">Another Person resolves it.</div></div>
   <label class="f"><textarea id="flagnote" rows="3" placeholder="e.g. this was a personal purchase"></textarea></label>
   <div class="pad"><button class="btn flag block" onclick="doFlag('${id}')">Flag it</button></div>`);
@@ -244,14 +260,14 @@ function del(id) { const e = S.entries.find(x => x.id === id); e.deleted = true;
 
 let form = null;
 function addExpense(prefill) { const cat = 'Utilities';
-  form = Object.assign({ desc:'', amount:'', paidBy:myParty(), category:cat, mode:'fraction', num:CATEGORIES[cat].num, den:CATEGORIES[cat].den, exact:'', date:TODAY, editId:null }, prefill);
+  form = Object.assign({ desc:'', amount:'', paidBy:myParty(), category:cat, mode:'fraction', num:CATEGORIES[cat].num, den:CATEGORIES[cat].den, exact:'', date:TODAY, note:'', editId:null }, prefill);
   drawExpenseForm(); }
 function editForm(id) { const e = S.entries.find(x => x.id === id); if (e.kind === 'settlement') return settleForm(e);
   addExpense({ desc:e.desc, amount:(e.amount / 100).toFixed(2), paidBy:e.paidBy, category:e.category, date:e.date, editId:id,
     mode:e.share.exact != null ? 'exact' : 'fraction', num:e.share.num || 1, den:e.share.den || 2, exact:e.share.exact != null ? (e.share.exact / 100).toFixed(2) : '' }); }
 function setCat(c) { form.category = c; const d = CATEGORIES[c];
   if (d.exact) { form.mode = 'exact'; form.exact = form.amount; } else { form.mode = 'fraction'; form.num = d.num; form.den = d.den; } drawExpenseForm(); }
-function readForm() { for (const k of ['desc','amount','date','num','den','exact']) { const el = document.getElementById('f_' + k); if (el) form[k] = el.value; } }
+function readForm() { for (const k of ['desc','amount','date','num','den','exact','note']) { const el = document.getElementById('f_' + k); if (el) form[k] = el.value; } }
 function drawExpenseForm() { const cents = Math.round(parseFloat(form.amount || 0) * 100);
   const share = form.mode === 'exact' ? Math.round(parseFloat(form.exact || 0) * 100) : Math.floor(cents * form.num / form.den);
   openSheet(`<div class="pad"><h2>${form.editId ? 'Edit' : 'Add'} Expense</h2></div>
@@ -268,6 +284,7 @@ function drawExpenseForm() { const cents = Math.round(parseFloat(form.amount || 
     : `<label class="f"><input id="f_exact" inputmode="decimal" value="${form.exact}" placeholder="0.00" onchange="readForm();drawExpenseForm()"></label>`}
   <div class="pad small">${cents ? `<b>${PARTIES[other(form.paidBy)]} will owe ${$(share)}</b> <span class="mute">(rounded down; payer absorbs the cent)</span>` : '<span class="mute">Enter an amount to see the split</span>'}</div>
   <label class="f"><span>Date</span><input id="f_date" type="date" value="${form.date}"></label>
+  ${form.editId ? '' : `<label class="f"><span>Note (optional)</span><textarea id="f_note" rows="2" placeholder="Anything worth remembering">${form.note}</textarea></label>`}
   <div class="pad"><button class="btn block" onclick="saveExpense()">${form.editId ? 'Save' : 'Add Expense'}</button></div>`); }
 function saveExpense() { readForm(); const cents = Math.round(parseFloat(form.amount || 0) * 100); if (!cents || !form.desc) return;
   const share = form.mode === 'exact' ? { exact:Math.round(parseFloat(form.exact || 0) * 100) } : { num:+form.num, den:+form.den };
@@ -275,7 +292,8 @@ function saveExpense() { readForm(); const cents = Math.round(parseFloat(form.am
     const before = `${$(e.amount)}, ${PARTIES[e.paidBy]} paid, Share ${shareText(e)}`;
     Object.assign(e, { desc:form.desc, amount:cents, paidBy:form.paidBy, category:form.category, share, date:form.date });
     log(e, `edited: ${before} → ${$(e.amount)}, ${PARTIES[e.paidBy]} paid, Share ${shareText(e)}`); openEntry(e.id); return; }
-  const e = E({ date:form.date, desc:form.desc, amount:cents, paidBy:form.paidBy, category:form.category, share, author:S.me });
+  const e = E({ date:form.date, desc:form.desc, amount:cents, paidBy:form.paidBy, category:form.category, share, author:S.me,
+    notes: form.note.trim() ? [{ by:S.me, at:TODAY, text:form.note.trim() }] : [] });
   markReviewed(e.id); closeSheet(); }
 
 function settleForm(existing) { const b = balance(), debtor = b >= 0 ? 'them' : 'us';
@@ -318,15 +336,18 @@ function VariantA() { const bl = balanceLine(); const attention = drafts().lengt
   h += `<div class="section-h">Coming up</div><div class="a-chips">${upcoming().map(({ s, date }) => {
       const t = linkedTotal(s); return `<div class="a-chip" onclick="scheduleSheet('${s.id}')"><div class="small mute">${fmtD(date)}</div><b>${s.name}</b><div class="small">${$(s.amount)}</div>
       ${s.end && s.end.total ? `<div class="bar" style="margin-top:6px"><i style="width:${t / s.end.total * 100}%"></i></div><div class="tiny mute">${$(s.end.total - t)} left</div>` : ''}</div>`; }).join('')}</div>`;
+  h += searchBox();
+  if (query.trim()) return h + searchResults() + fab();
   const pinned = live().filter(e => e.draft || (e.flag && !e.flag.resolvedBy)).sort(byDateDesc);
   if (pinned.length) h += `<div class="section-h" id="a-att">Needs a look</div>` + pinned.map(entryRow).join('');
   const rest = live().filter(e => !pinned.includes(e)).sort(byDateDesc); let month = '';
   for (const e of rest) { const m = new Date(e.date + 'T12:00').toLocaleDateString('en-US', { month:'long', year:'numeric' });
     if (m !== month) { h += `<div class="section-h">${m}</div>`; month = m; } h += entryRow(e); }
-  h += `<button class="fab" onclick="document.getElementById('fabmenu').classList.toggle('open')">+</button>`;
+  return h + fab(); }
+function fab() {
   document.getElementById('fabmenu').innerHTML = `<button class="btn" onclick="this.parentNode.classList.remove('open');addExpense()">Expense</button>
     <button class="btn ok" onclick="this.parentNode.classList.remove('open');settleForm()">Settlement</button>`;
-  return h; }
+  return `<button class="fab" onclick="document.getElementById('fabmenu').classList.toggle('open')">+</button>`; }
 
 // ---------- Variant B: tabbed app (Home / Activity / Schedules / Add) ----------
 let bTab = 'home', bFilter = 'all';
@@ -345,8 +366,8 @@ function VariantB() { const bl = balanceLine(); let h = '';
   } else if (bTab === 'activity') {
     const F = { all:['All', e => true], exp:['Expenses', e => e.kind === 'expense'], set:['Settlements', e => e.kind === 'settlement'],
                 flag:['Flagged', e => e.flag && !e.flag.resolvedBy], draft:['Drafts', e => e.draft], agent:['From agents', e => !!e.source] };
-    h += `<div class="b-top"><h1>Activity</h1></div><div class="b-filters">${Object.entries(F).map(([k, [n]]) => `<button class="${bFilter === k ? 'on' : ''}" onclick="bFilter='${k}';render()">${n}</button>`).join('')}</div>`;
-    h += live().filter(F[bFilter][1]).sort(byDateDesc).map(entryRow).join('') || '<div class="pad mute">Nothing here</div>';
+    h += `<div class="b-top"><h1>Activity</h1></div>${searchBox()}<div class="b-filters">${Object.entries(F).map(([k, [n]]) => `<button class="${bFilter === k ? 'on' : ''}" onclick="bFilter='${k}';render()">${n}</button>`).join('')}</div>`;
+    h += live().filter(F[bFilter][1]).filter(matches).sort(byDateDesc).map(entryRow).join('') || '<div class="pad mute">Nothing here</div>';
   } else if (bTab === 'schedules') {
     h += `<div class="b-top"><h1>Schedules</h1></div>` + S.schedules.map(s => { const t = linkedTotal(s);
       return `<div class="card" onclick="scheduleSheet('${s.id}')"><div class="row"><b class="grow">${s.name}</b><b>${$(s.amount)}/mo</b></div>
@@ -388,7 +409,7 @@ function VariantC() { const bl = balanceLine(); const q = queue();
   } else h += `<div class="c-card" style="text-align:center"><div style="font-size:40px">✓</div><h2>All caught up</h2><div class="mute small">Nothing new since you last checked.</div></div>`;
   h += `<details><summary>Coming up (${upcoming().length})</summary>${upcoming().map(({ s, date }) => { const t = linkedTotal(s);
       return `<div class="kv" onclick="scheduleSheet('${s.id}')"><span>${fmtD(date)} · ${s.name}${s.end && s.end.total ? ` <span class="small mute">${$(s.end.total - t)} left</span>` : ''}</span><b>${$(s.amount)}</b></div>`; }).join('')}</details>
-    <details><summary>Everything (${live().length})</summary>${live().sort(byDateDesc).map(entryRow).join('')}</details>`;
+    <details ${query || cOpen ? 'open' : ''} ontoggle="cOpen=this.open"><summary>Everything (${live().length})</summary>${searchBox()}${live().filter(matches).sort(byDateDesc).map(entryRow).join('')}</details>`;
   return h; }
 
 // ---------- prototype chrome ----------
@@ -399,9 +420,12 @@ function cycle(dir) { variant = keys[(keys.indexOf(variant) + dir + keys.length)
 addEventListener('keydown', ev => { if (ev.target.closest('input,textarea,select,[contenteditable]')) return;
   if (ev.key === 'ArrowLeft') cycle(-1); if (ev.key === 'ArrowRight') cycle(1); if (ev.key === 'Escape') closeSheet(); });
 document.getElementById('as').innerHTML = Object.entries(PEOPLE).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join('');
-function render() { document.getElementById('vlabel').textContent = `${variant} (${VARIANTS[variant]})`;
+let cOpen = false;
+function render() { const qa = document.activeElement && document.activeElement.id === 'q', pos = qa && document.activeElement.selectionStart;
+  document.getElementById('vlabel').textContent = `${variant} (${VARIANTS[variant]})`;
   document.getElementById('fabmenu').innerHTML = ''; document.getElementById('fabmenu').classList.remove('open');
   document.getElementById('app').innerHTML = { A:VariantA, B:VariantB, C:VariantC }[variant]();
+  if (qa) { const q = document.getElementById('q'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }
   const bl = balanceLine();
   document.getElementById('state').textContent = JSON.stringify({
     viewingAs: PEOPLE[S.me].name + ' (' + PARTIES[myParty()] + ')', balance: bl.amt ? `${PARTIES[bl.debtor]} owes ${$(bl.amt)}` : 'square',
