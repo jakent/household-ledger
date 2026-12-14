@@ -13,18 +13,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>PROTOTYPE: ledger mobile UI</title>
 <style>
+  html { font-size:calc(16px * var(--scale, 1)); }
+  .aa { border:0; background:#eef0f3; color:var(--ink); border-radius:10px; padding:6px 10px; font-weight:700; }
   :root { --ink:#1b1d21; --mute:#6b7079; --line:#e4e6ea; --bg:#f6f7f9; --card:#fff;
           --us:#2f6fdf; --them:#c2410c; --ok:#15803d; --warn:#b45309; --flag:#dc2626; }
   * { box-sizing:border-box; }
-  body { margin:0; font:15px/1.4 -apple-system, system-ui, sans-serif; color:var(--ink); background:#d9dce1; }
+  body { margin:0; font:0.9375rem/1.4 -apple-system, system-ui, sans-serif; color:var(--ink); background:#d9dce1; }
   #phone { max-width:420px; min-height:100vh; margin:0 auto; background:var(--bg); position:relative; padding-bottom:140px; }
   button { font:inherit; cursor:pointer; }
   h1,h2,h3 { margin:0; }
-  .mute { color:var(--mute); } .small { font-size:13px; } .tiny { font-size:11px; }
+  .mute { color:var(--mute); } .small { font-size:0.8125rem; } .tiny { font-size:0.6875rem; }
   .row { display:flex; align-items:center; gap:8px; } .grow { flex:1; } .right { text-align:right; }
   .pad { padding:16px; }
   .card { background:var(--card); border-radius:14px; padding:14px; margin:0 12px 10px; box-shadow:0 1px 2px #0001; }
-  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:11px; font-weight:600; background:#eef0f3; color:var(--mute); }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:0.6875rem; font-weight:600; background:#eef0f3; color:var(--mute); }
   .pill.draft { background:#fef3c7; color:var(--warn); } .pill.flag { background:#fee2e2; color:var(--flag); }
   .pill.agent { background:#ede9fe; color:#6d28d9; } .pill.sched { background:#e0f2fe; color:#0369a1; }
   .btn { border:0; border-radius:10px; padding:10px 14px; background:var(--ink); color:#fff; font-weight:600; }
@@ -33,8 +35,8 @@
   .entry { display:flex; gap:10px; padding:12px 14px; border-bottom:1px solid var(--line); background:var(--card); }
   .entry:active { background:#f0f2f5; } .entry .amt { font-weight:600; white-space:nowrap; }
   .owe-us { color:var(--us); } .owe-them { color:var(--them); }
-  .ico { width:34px; height:34px; border-radius:50%; display:grid; place-items:center; background:#eef0f3; flex:none; font-size:16px; }
-  .section-h { padding:14px 16px 6px; font-size:12px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--mute); }
+  .ico { width:34px; height:34px; border-radius:50%; display:grid; place-items:center; background:#eef0f3; flex:none; font-size:1rem; }
+  .section-h { padding:14px 16px 6px; font-size:0.75rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--mute); }
   .bar { height:8px; background:#eef0f3; border-radius:99px; overflow:hidden; } .bar > i { display:block; height:100%; background:var(--us); }
 
   /* sheet */
@@ -43,7 +45,7 @@
   #sheet { position:absolute; left:50%; transform:translateX(-50%); bottom:0; width:100%; max-width:420px; max-height:88vh; overflow:auto;
            background:var(--bg); border-radius:18px 18px 0 0; padding:8px 0 24px; }
   #sheet .grab { width:40px; height:4px; background:#c9ccd2; border-radius:9px; margin:4px auto 10px; }
-  label.f { display:block; padding:6px 16px; } label.f span { display:block; font-size:12px; color:var(--mute); margin-bottom:2px; }
+  label.f { display:block; padding:6px 16px; } label.f span { display:block; font-size:0.75rem; color:var(--mute); margin-bottom:2px; }
   label.f input, label.f select, label.f textarea { width:100%; font:inherit; padding:10px; border:1px solid var(--line); border-radius:10px; background:#fff; }
   .seg { display:flex; background:#eef0f3; border-radius:10px; padding:3px; margin:0 16px; }
   .seg button { flex:1; border:0; background:none; padding:8px; border-radius:8px; font-weight:600; color:var(--mute); }
@@ -53,11 +55,11 @@
 
   /* variant A */
   .a-hero { padding:28px 20px 20px; background:var(--ink); color:#fff; border-radius:0 0 24px 24px; margin-bottom:12px; }
-  .a-hero .big { font-size:40px; font-weight:800; letter-spacing:-1px; }
+  .a-hero .big { font-size:2.5rem; font-weight:800; letter-spacing:-1px; }
   .a-chips { display:flex; gap:8px; overflow-x:auto; padding:0 12px 6px; }
   .a-chip { flex:none; background:#fff; border-radius:12px; padding:10px 12px; min-width:150px; box-shadow:0 1px 2px #0001; }
   .fab { position:fixed; bottom:84px; right:max(16px, calc(50% - 194px)); width:58px; height:58px; border-radius:50%; border:0;
-         background:var(--us); color:#fff; font-size:30px; box-shadow:0 4px 12px #0004; z-index:20; }
+         background:var(--us); color:#fff; font-size:1.875rem; box-shadow:0 4px 12px #0004; z-index:20; }
   .fab-menu { position:fixed; bottom:150px; right:max(16px, calc(50% - 194px)); display:none; flex-direction:column; gap:8px; z-index:20; align-items:flex-end; }
   .fab-menu.open { display:flex; }
 
@@ -65,18 +67,18 @@
   .b-top { padding:18px 16px 8px; }
   .b-nav { position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:420px; display:flex; background:#fff;
            border-top:1px solid var(--line); z-index:20; padding-bottom:env(safe-area-inset-bottom); }
-  .b-nav button { flex:1; border:0; background:none; padding:8px 0 10px; font-size:11px; color:var(--mute); }
-  .b-nav button b { display:block; font-size:20px; font-weight:400; } .b-nav button.on { color:var(--us); font-weight:700; }
+  .b-nav button { flex:1; border:0; background:none; padding:8px 0 10px; font-size:0.6875rem; color:var(--mute); }
+  .b-nav button b { display:block; font-size:1.25rem; font-weight:400; } .b-nav button.on { color:var(--us); font-weight:700; }
   .b-filters { display:flex; gap:6px; padding:0 12px 10px; overflow-x:auto; }
-  .b-filters button { border:1px solid var(--line); background:#fff; border-radius:99px; padding:6px 12px; font-size:13px; flex:none; }
+  .b-filters button { border:1px solid var(--line); background:#fff; border-radius:99px; padding:6px 12px; font-size:0.8125rem; flex:none; }
   .b-filters button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
 
   /* variant C */
   .c-top { position:sticky; top:0; z-index:10; background:var(--bg); padding:12px 16px; border-bottom:1px solid var(--line); }
   .c-card { margin:16px 12px; background:#fff; border-radius:20px; padding:22px; box-shadow:0 6px 20px #0001; }
-  .c-card .amt { font-size:34px; font-weight:800; letter-spacing:-1px; }
+  .c-card .amt { font-size:2.125rem; font-weight:800; letter-spacing:-1px; }
   .c-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:18px; }
-  .c-actions .btn { padding:16px; font-size:16px; }
+  .c-actions .btn { padding:16px; font-size:1rem; }
   details { margin:0 12px 10px; background:#fff; border-radius:14px; overflow:hidden; }
   details > summary { padding:14px 16px; font-weight:700; list-style:none; display:flex; } details > summary::after { content:"›"; margin-left:auto; color:var(--mute); }
   details[open] > summary::after { content:"⌄"; }
@@ -117,12 +119,13 @@ const CATEGORIES = {
   'House contribution': { exact:true },
   Repayment: { exact:true },
 };
-const VARIANTS = { A:'Balance + feed', B:'Tabbed app', C:'Review queue' };
+const VARIANTS = { A:'Balance + feed', B:'Tabbed app', C:'Review queue', D:'A’s look, B’s tabs' };
 
 let seq = 100;
 const S = {
   me: 'sam',
   lastSeen: { alex:'2026-12-10', sam:'2026-12-08', jordan:'2026-12-12' },
+  textSize: { alex:1, sam:1, jordan:1 },   // per Person, kept with their login
   reviewed: {},   // personId -> Set of entry ids checked off (variant C)
   schedules: [
     { id:'s1', name:'House contribution', paidBy:'us', amount:40000, day:1, category:'House contribution', end:null, paused:false, skip:[] },
@@ -146,10 +149,11 @@ const elec = E({ date:'2026-12-05', desc:'Electric (Nov)', amount:15233, paidBy:
   source:{ agent:'Claude', chat:'“log this month’s bills”', ynab:'ynab_7f3a…c21' } });
 elec.history.unshift({ at:'2026-12-05', by:'sam', what:'confirmed Draft' });
 const mulch = E({ date:'2026-12-09', desc:'Mulch + plants', amount:8999, paidBy:'us', category:'Garden', share:{ num:1, den:3 }, author:'alex' });
-mulch.flag = { by:'jordan', at:'2026-12-11', note:'I thought we said half for garden stuff?' };
+mulch.notes.push({ id:'n1', by:'jordan', at:'2026-12-11', text:'I thought we said half for garden stuff?', kind:'flag' });
+mulch.flag = { by:'jordan', at:'2026-12-11', noteId:'n1' };
 mulch.history.unshift({ at:'2026-12-11', by:'jordan', what:'flagged: “I thought we said half for garden stuff?”' });
 E({ date:'2026-12-10', desc:'Water (Q4)', amount:21050, paidBy:'them', category:'Utilities', share:{ num:1, den:2 }, author:'jordan',
-  notes:[{ by:'jordan', at:'2026-12-10', text:'Covers Oct–Dec. Bill was higher because of the leak in the garden hose.' }] });
+  notes:[{ id:'n0', by:'jordan', at:'2026-12-10', kind:'note', text:'Covers Oct–Dec. Bill was higher because of the leak in the garden hose.' }] });
 E({ date:'2026-12-12', desc:'Costco run', amount:18742, paidBy:'us', category:'Groceries', share:{ num:1, den:2 }, author:'agent', draft:true,
   source:{ agent:'Claude', chat:'“anything shared on the Amex?”', ynab:'ynab_91be…04d' } });
 E({ date:'2026-12-12', desc:'Internet', amount:7000, paidBy:'us', category:'Utilities', share:{ num:1, den:2 }, author:'agent', draft:true,
@@ -185,7 +189,8 @@ function nextDue(s, n = 1) { const out = []; let d = new Date(TODAY + 'T12:00');
 function upcoming() { return S.schedules.filter(s => !s.paused && !(s.end && s.end.total && linkedTotal(s) >= s.end.total))
   .map(s => ({ s, date: nextDue(s)[0] })).sort((a, b) => a.date.localeCompare(b.date)); }
 function entryIcon(e) { return e.kind === 'settlement' ? '⇄' : e.scheduleId ? '↻' : e.source ? '✦' : '•'; }
-function pills(e) { let h = e.notes.length ? `<span class="pill">💬 ${e.notes.length}</span> ` : ''; if (e.draft) h += '<span class="pill draft">Draft</span> ';
+const flagText = e => { const n = e.notes.find(n => n.id === e.flag.noteId); return !n ? '' : n.deleted ? '(note deleted)' : n.text; };
+function pills(e) { let h = e.notes.some(n => !n.deleted) ? `<span class="pill">💬 ${e.notes.filter(n => !n.deleted).length}</span> ` : ''; if (e.draft) h += '<span class="pill draft">Draft</span> ';
   if (e.flag && !e.flag.resolvedBy) h += '<span class="pill flag">⚑ Flagged</span> ';
   if (e.source) h += '<span class="pill agent">✦ ' + e.source.agent + '</span> ';
   if (e.scheduleId) h += '<span class="pill sched">↻ Schedule</span> '; return h; }
@@ -202,13 +207,22 @@ const byDateDesc = (a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(
 // search: words in the description, Category, notes, Source chat, payer, author, amount
 let query = '';
 function matches(e) { if (!query.trim()) return true;
-  const hay = [e.desc, e.category, e.kind, ...e.notes.map(n => n.text), e.source && e.source.chat, e.paidBy && PARTIES[e.paidBy],
+  const hay = [e.desc, e.category, e.kind, ...e.notes.filter(n => !n.deleted).map(n => n.text), e.source && e.source.chat, e.paidBy && PARTIES[e.paidBy],
     e.from && PARTIES[e.from], who(e.author), $(e.amount), (e.amount / 100).toFixed(2), fmtD(e.date)].join(' ').toLowerCase();
   return query.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w.replace(/^\$/, ''))); }
 const searchBox = (ph = 'Search descriptions, notes, amounts…') => `<div style="padding:4px 12px 10px"><input id="q" type="search" value="${query.replace(/"/g, '&quot;')}" placeholder="🔍 ${ph}"
   style="width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff" oninput="query=this.value;render()"></div>`;
 function searchResults() { const r = live().filter(matches).sort(byDateDesc);
   return `<div class="section-h">${r.length} match${r.length === 1 ? '' : 'es'}</div>` + (r.map(entryRow).join('') || '<div class="pad mute">Nothing matches</div>'); }
+const SIZES = [[1,'Default'],[1.25,'Large'],[1.5,'Larger'],[1.85,'Largest']];
+const aa = () => `<button class="aa" onclick="textSizeSheet()" aria-label="Text size">Aa</button>`;
+function textSizeSheet() { const cur = S.textSize[S.me];
+  openSheet(`<div class="pad"><h2>Text size</h2><div class="small mute">For ${PEOPLE[S.me].name} on every device. Starts from the phone’s own text size.</div></div>
+    ${SIZES.map(([v, n]) => `<div class="pad" style="padding-top:4px;padding-bottom:4px"><button class="btn block ${v === cur ? '' : 'ghost'}" style="font-size:${v}rem;text-align:left"
+      onclick="S.textSize[S.me]=${v};applySize();textSizeSheet()">${v === cur ? '✓ ' : ''}${n}</button></div>`).join('')}
+    <div class="section-h">Preview</div>${entryRow(live().sort(byDateDesc)[0])}
+    <div class="pad"><button class="btn block" onclick="closeSheet()">Done</button></div>`); }
+function applySize() { document.documentElement.style.setProperty('--scale', S.textSize[S.me]); }
 function log(e, what) { e.history.unshift({ at:TODAY, by:S.me, what }); }
 
 // ---------- shared sheets (detail, add expense, settle, flag) ----------
@@ -223,7 +237,7 @@ function openEntry(id) { const e = S.entries.find(x => x.id === id); const f = e
     ${e.draft ? `<div class="card" style="background:#fffbeb"><b>Draft from ${e.source.agent}.</b> <span class="small">Not in the Balance until a Person confirms it.</span>
        <div class="row" style="margin-top:10px"><button class="btn ok grow" onclick="confirmDraft('${e.id}')">Confirm</button><button class="btn ghost" onclick="del('${e.id}')">Discard</button></div></div>` : ''}
     ${f && !f.resolvedBy ? `<div class="card" style="background:#fef2f2"><b class="owe-them">⚑ Flagged by ${who(f.by)}</b> <span class="small mute">${fmtD(f.at)}</span>
-       <div>“${f.note}”</div>
+       <div>“${flagText(e)}”</div>
        ${canResolve ? `<label class="f" style="padding:8px 0 0"><input id="resnote" placeholder="How it was resolved (optional)"></label>
        <button class="btn block" style="margin-top:8px" onclick="resolveFlag('${e.id}')">Resolve Flag</button>`
        : `<div class="small mute" style="margin-top:6px">Another Person has to resolve it.</div>`}</div>` : ''}
@@ -236,7 +250,7 @@ function openEntry(id) { const e = S.entries.find(x => x.id === id); const f = e
     ${e.source ? `<div class="kv"><span>Agent</span><b>${e.source.agent}</b></div><div class="kv"><span>Chat</span><b>${e.source.chat}</b></div><div class="kv"><span>YNAB</span><b class="small">${e.source.ynab}</b></div>`
       : `<div class="kv mute"><span>${e.scheduleId && e.author === 'schedule' ? 'Posted by its Schedule' : 'Entered by hand'}</span></div>`}
     <div class="section-h">Notes</div>
-    ${e.notes.map(n => `<div class="hist small" style="border-left-color:var(--us)"><b>${who(n.by)}</b> <span class="mute">· ${fmtD(n.at)}</span><div>${n.text}</div></div>`).join('') || '<div class="kv mute small"><span>No notes yet</span></div>'}
+    ${e.notes.map(n => noteView(e, n)).join('') || '<div class="kv mute small"><span>No notes yet</span></div>'}
     <div class="row" style="padding:6px 16px"><input id="notetext" class="grow" style="font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px" placeholder="Add a note…"><button class="btn" onclick="addNote('${e.id}')">Add</button></div>
     <div class="section-h">History</div>
     ${e.history.map(h => `<div class="hist small"><b>${who(h.by)}</b> ${h.what} <span class="mute">· ${fmtD(h.at)}</span></div>`).join('')}
@@ -245,16 +259,35 @@ function openEntry(id) { const e = S.entries.find(x => x.id === id); const f = e
       ${!e.draft ? `<button class="btn ghost grow" onclick="editForm('${e.id}')">Edit</button><button class="btn ghost" onclick="del('${e.id}')">Delete</button>` : ''}
     </div>`); }
 
-function addNote(id) { const e = S.entries.find(x => x.id === id); const t = document.getElementById('notetext').value.trim(); if (!t) return;
-  e.notes.push({ by:S.me, at:TODAY, text:t }); log(e, `added a note: “${t}”`); openEntry(id); }
+const KIND = { note:'', flag:'<span class="pill flag">⚑ Flag</span> ', resolution:'<span class="pill" style="background:#dcfce7;color:var(--ok)">✓ Resolved</span> ' };
+let editingNote = null;
+function noteView(e, n) { const head = `<b>${who(n.by)}</b> ${KIND[n.kind]}<span class="mute">· ${fmtD(n.at)}${n.edited ? ' · edited' : ''}</span>`;
+  if (n.deleted) return `<div class="hist small mute"><i>Note deleted by ${who(n.deletedBy)} · ${fmtD(n.deletedAt)}</i> <span class="tiny">(text kept in History)</span></div>`;
+  if (editingNote === n.id) return `<div class="hist small" style="border-left-color:var(--us)">${head}
+    <textarea id="noteedit" rows="3" style="width:100%;font:inherit;margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:8px">${n.text}</textarea>
+    <div class="row" style="margin-top:6px"><button class="btn" onclick="saveNote('${e.id}','${n.id}')">Save</button><button class="btn ghost" onclick="editingNote=null;openEntry('${e.id}')">Cancel</button></div></div>`;
+  const mine = n.by === S.me;
+  return `<div class="hist small" style="border-left-color:${n.kind === 'flag' ? 'var(--flag)' : 'var(--us)'}">${head}<div>${n.text}</div>
+    ${mine ? `<div class="row tiny" style="margin-top:4px"><a href="#" onclick="editingNote='${n.id}';openEntry('${e.id}');return false">Edit</a>
+      <a href="#" style="color:var(--flag)" onclick="deleteNote('${e.id}','${n.id}');return false">Delete</a></div>` : ''}</div>`; }
+function addNote(id, kind = 'note', text) { const e = S.entries.find(x => x.id === id);
+  const t = text != null ? text : document.getElementById('notetext').value.trim(); if (!t) return null;
+  const n = { id:'n' + (seq++), by:S.me, at:TODAY, kind, text:t }; e.notes.push(n);
+  if (kind === 'note') { log(e, `added a note: “${t}”`); openEntry(id); } return n; }
+function saveNote(eid, nid) { const e = S.entries.find(x => x.id === eid), n = e.notes.find(x => x.id === nid);
+  const t = document.getElementById('noteedit').value.trim(); editingNote = null;
+  if (t && t !== n.text) { log(e, `edited a note: “${n.text}” → “${t}”`); n.text = t; n.edited = true; } openEntry(eid); }
+function deleteNote(eid, nid) { const e = S.entries.find(x => x.id === eid), n = e.notes.find(x => x.id === nid);
+  Object.assign(n, { deleted:true, deletedBy:S.me, deletedAt:TODAY }); log(e, `deleted a note: “${n.text}”`); openEntry(eid); }
 function flagForm(id) { openSheet(`<div class="pad"><h2>What looks wrong?</h2><div class="small mute">Another Person resolves it.</div></div>
   <label class="f"><textarea id="flagnote" rows="3" placeholder="e.g. this was a personal purchase"></textarea></label>
   <div class="pad"><button class="btn flag block" onclick="doFlag('${id}')">Flag it</button></div>`);
   setTimeout(() => document.getElementById('flagnote').focus(), 50); }
-function doFlag(id) { const e = S.entries.find(x => x.id === id); const note = document.getElementById('flagnote').value || '(no note)';
-  e.flag = { by:S.me, at:TODAY, note }; log(e, `flagged: “${note}”`); openEntry(id); }
+function doFlag(id) { const e = S.entries.find(x => x.id === id); const t = document.getElementById('flagnote').value.trim() || '(no explanation)';
+  const n = addNote(id, 'flag', t); e.flag = { by:S.me, at:TODAY, noteId:n.id }; log(e, `flagged: “${t}”`); openEntry(id); }
 function resolveFlag(id) { const e = S.entries.find(x => x.id === id); const note = document.getElementById('resnote').value;
-  Object.assign(e.flag, { resolvedBy:S.me, resolvedAt:TODAY, resolution:note }); log(e, 'resolved Flag' + (note ? `: “${note}”` : '')); openEntry(id); }
+  if (note.trim()) addNote(id, 'resolution', note.trim());
+  Object.assign(e.flag, { resolvedBy:S.me, resolvedAt:TODAY }); log(e, 'resolved Flag' + (note ? `: “${note}”` : '')); openEntry(id); }
 function confirmDraft(id) { const e = S.entries.find(x => x.id === id); e.draft = false; log(e, 'confirmed Draft'); markReviewed(id); openEntry(id); }
 function del(id) { const e = S.entries.find(x => x.id === id); e.deleted = true; log(e, e.draft ? 'discarded Draft' : 'deleted'); closeSheet(); }
 
@@ -293,7 +326,7 @@ function saveExpense() { readForm(); const cents = Math.round(parseFloat(form.am
     Object.assign(e, { desc:form.desc, amount:cents, paidBy:form.paidBy, category:form.category, share, date:form.date });
     log(e, `edited: ${before} → ${$(e.amount)}, ${PARTIES[e.paidBy]} paid, Share ${shareText(e)}`); openEntry(e.id); return; }
   const e = E({ date:form.date, desc:form.desc, amount:cents, paidBy:form.paidBy, category:form.category, share, author:S.me,
-    notes: form.note.trim() ? [{ by:S.me, at:TODAY, text:form.note.trim() }] : [] });
+    notes: form.note.trim() ? [{ id:'n' + (seq++), by:S.me, at:TODAY, kind:'note', text:form.note.trim() }] : [] });
   markReviewed(e.id); closeSheet(); }
 
 function settleForm(existing) { const b = balance(), debtor = b >= 0 ? 'them' : 'us';
@@ -328,7 +361,7 @@ function scheduleSheet(id) { const s = S.schedules.find(x => x.id === id); const
 
 // ---------- Variant A: balance hero + one feed + FAB ----------
 function VariantA() { const bl = balanceLine(); const attention = drafts().length + openFlags().length;
-  let h = `<div class="a-hero"><div class="small" style="opacity:.7">${PARTIES.us} ⇄ ${PARTIES.them}</div>
+  let h = `<div class="a-hero"><div class="row"><div class="small grow" style="opacity:.7">${PARTIES.us} ⇄ ${PARTIES.them}</div>${aa()}</div>
     <div style="margin-top:10px;opacity:.85">${bl.text}</div><div class="big">${bl.amt ? $(bl.amt) : '—'}</div>
     <button class="btn" style="background:#fff;color:var(--ink);margin-top:12px" onclick="settleForm()">Record Settlement</button></div>`;
   if (attention) h += `<div class="card" style="background:#fffbeb" onclick="document.getElementById('a-att').scrollIntoView({behavior:'smooth'})">
@@ -353,14 +386,14 @@ function fab() {
 let bTab = 'home', bFilter = 'all';
 function VariantB() { const bl = balanceLine(); let h = '';
   if (bTab === 'home') {
-    h += `<div class="b-top"><div class="small mute">Hi ${PEOPLE[S.me].name}</div></div>
-      <div class="card" style="text-align:center;padding:24px"><div class="mute">${bl.text}</div><div style="font-size:36px;font-weight:800" class="${bl.cls}">${bl.amt ? $(bl.amt) : '—'}</div>
+    h += `<div class="b-top row"><div class="small mute grow">Hi ${PEOPLE[S.me].name}</div>${aa()}</div>
+      <div class="card" style="text-align:center;padding:24px"><div class="mute">${bl.text}</div><div style="font-size:2.25rem;font-weight:800" class="${bl.cls}">${bl.amt ? $(bl.amt) : '—'}</div>
       <div class="row" style="margin-top:12px"><button class="btn ok grow" onclick="settleForm()">Settle up</button><button class="btn ghost grow" onclick="bTab='activity';render()">See activity</button></div></div>`;
     if (drafts().length) h += `<div class="section-h">Drafts to confirm (${drafts().length})</div>` + drafts().sort(byDateDesc).map(e => `<div class="card"><div class="row"><b class="grow">${e.desc}</b><b>${$(e.amount)}</b></div>
        <div class="small mute">${fmtD(e.date)} · ${e.category} · ${PARTIES[other(e.paidBy)]} owes ${$(owed(e).cents)} · ✦ ${e.source.agent}</div>
        <div class="row" style="margin-top:10px"><button class="btn ok grow" onclick="confirmDraft('${e.id}');closeSheet()">Confirm</button><button class="btn ghost" onclick="openEntry('${e.id}')">Details</button></div></div>`).join('');
     if (openFlags().length) h += `<div class="section-h">Open Flags (${openFlags().length})</div>` + openFlags().map(e => `<div class="card" onclick="openEntry('${e.id}')" style="border-left:4px solid var(--flag)">
-       <div class="row"><b class="grow">${e.desc}</b><b>${$(e.amount)}</b></div><div class="small">“${e.flag.note}” <span class="mute">— ${who(e.flag.by)}</span></div></div>`).join('');
+       <div class="row"><b class="grow">${e.desc}</b><b>${$(e.amount)}</b></div><div class="small">“${flagText(e)}” <span class="mute">— ${who(e.flag.by)}</span></div></div>`).join('');
     h += `<div class="section-h">Next up</div>` + upcoming().slice(0, 2).map(({ s, date }) => `<div class="card row" onclick="scheduleSheet('${s.id}')"><div class="ico">↻</div><div class="grow"><b>${s.name}</b><div class="small mute">${fmtD(date)}</div></div><b>${$(s.amount)}</b></div>`).join('');
     h += `<div class="section-h">Latest</div>` + live().filter(e => !e.draft).sort(byDateDesc).slice(0, 3).map(entryRow).join('');
   } else if (bTab === 'activity') {
@@ -384,14 +417,53 @@ function VariantB() { const bl = balanceLine(); let h = '';
     .map(([k, i, n]) => `<button class="${bTab === k ? 'on' : ''}" onclick="bTab='${k}';render()"><b>${i}</b>${n}</button>`).join('')}</nav>`;
   return h; }
 
+// ---------- Variant D: A's hero, chips and month feed inside B's tabs ----------
+let dTab = 'home', dFilter = 'all';
+function monthFeed(list) { let h = '', month = '';
+  for (const e of list) { const m = new Date(e.date + 'T12:00').toLocaleDateString('en-US', { month:'long', year:'numeric' });
+    if (m !== month) { h += `<div class="section-h">${m}</div>`; month = m; } h += entryRow(e); } return h; }
+function VariantD() { const bl = balanceLine(); let h = '';
+  const pinned = live().filter(e => e.draft || (e.flag && !e.flag.resolvedBy)).sort(byDateDesc);
+  if (dTab === 'home') {
+    h += `<div class="a-hero"><div class="row"><div class="small grow" style="opacity:.7">${PARTIES.us} ⇄ ${PARTIES.them}</div>${aa()}</div>
+      <div style="margin-top:10px;opacity:.85">${bl.text}</div><div class="big">${bl.amt ? $(bl.amt) : '—'}</div>
+      <button class="btn" style="background:#fff;color:var(--ink);margin-top:12px" onclick="settleForm()">Record Settlement</button></div>`;
+    if (pinned.length) h += `<div class="section-h">Needs a look (${pinned.length})</div>` + pinned.map(entryRow).join('');
+    else h += `<div class="card small mute">✓ No Drafts or open Flags</div>`;
+    h += `<div class="section-h">Coming up</div><div class="a-chips">${upcoming().map(({ s, date }) => {
+      const t = linkedTotal(s); return `<div class="a-chip" onclick="scheduleSheet('${s.id}')"><div class="small mute">${fmtD(date)}</div><b>${s.name}</b><div class="small">${$(s.amount)}</div>
+      ${s.end && s.end.total ? `<div class="bar" style="margin-top:6px"><i style="width:${t / s.end.total * 100}%"></i></div><div class="tiny mute">${$(s.end.total - t)} left</div>` : ''}</div>`; }).join('')}</div>`;
+    h += `<div class="section-h">Latest</div>` + live().filter(e => !pinned.includes(e)).sort(byDateDesc).slice(0, 4).map(entryRow).join('')
+      + `<div class="pad"><button class="btn ghost block" onclick="dTab='activity';render()">All activity</button></div>`;
+  } else if (dTab === 'activity') {
+    const F = { all:['All', e => true], exp:['Expenses', e => e.kind === 'expense'], set:['Settlements', e => e.kind === 'settlement'],
+                flag:['Flagged', e => e.flag && !e.flag.resolvedBy], draft:['Drafts', e => e.draft], agent:['From agents', e => !!e.source],
+                notes:['With notes', e => e.notes.some(n => !n.deleted)] };
+    h += `<div class="b-top row"><h1 class="grow">Activity</h1>${aa()}</div>${searchBox()}<div class="b-filters">${Object.entries(F).map(([k, [n]]) =>
+      `<button class="${dFilter === k ? 'on' : ''}" onclick="dFilter='${k}';render()">${n}</button>`).join('')}</div>`;
+    h += monthFeed(live().filter(F[dFilter][1]).filter(matches).sort(byDateDesc)) || '<div class="pad mute">Nothing here</div>';
+  } else if (dTab === 'schedules') {
+    h += `<div class="b-top row"><h1 class="grow">Schedules</h1>${aa()}</div>` + S.schedules.map(s => { const t = linkedTotal(s);
+      return `<div class="card" onclick="scheduleSheet('${s.id}')"><div class="row"><b class="grow">${s.name}</b><b>${$(s.amount)}/mo</b></div>
+        <div class="small mute">${PARTIES[other(s.paidBy)]} owes ${PARTIES[s.paidBy]} · next ${s.paused ? 'paused' : fmtD(nextDue(s)[0])}</div>
+        ${s.end && s.end.total ? `<div class="bar" style="margin-top:10px"><i style="width:${t / s.end.total * 100}%"></i></div><div class="row small" style="margin-top:4px"><span class="grow">${$(t)} paid</span><b>${$(s.end.total - t)} left</b></div>` : ''}</div>`; }).join('');
+  } else {
+    h += `<div class="b-top row"><h1 class="grow">Add</h1>${aa()}</div>
+      <div class="card" onclick="addExpense()"><b>Expense</b><div class="small mute">Someone paid for something shared</div></div>
+      <div class="card" onclick="settleForm()"><b>Settlement</b><div class="small mute">Money sent between ${PARTIES.us} and ${PARTIES.them}</div></div>`;
+  }
+  h += `<nav class="b-nav">${[['home','⌂','Home' + (pinned.length ? ` (${pinned.length})` : '')],['activity','☰','Activity'],['schedules','↻','Schedules'],['add','＋','Add']]
+    .map(([k, i, n]) => `<button class="${dTab === k ? 'on' : ''}" onclick="dTab='${k}';window.scrollTo(0,0);render()"><b>${i}</b>${n}</button>`).join('')}</nav>`;
+  return h; }
+
 // ---------- Variant C: review queue, one card at a time ----------
 function markReviewed(id) { (S.reviewed[S.me] = S.reviewed[S.me] || new Set()).add(id); }
 function queue() { const seen = S.lastSeen[S.me], done = S.reviewed[S.me] || new Set();
   return live().filter(e => !done.has(e.id) && (e.draft || (e.flag && !e.flag.resolvedBy && e.flag.by !== S.me) ||
     (e.date > seen && e.author !== S.me))).sort((a, b) => a.date.localeCompare(b.date)); }
 function VariantC() { const bl = balanceLine(); const q = queue();
-  let h = `<div class="c-top row"><div class="grow"><div class="small mute">${bl.text}</div><b class="${bl.cls}" style="font-size:20px">${bl.amt ? $(bl.amt) : 'All square'}</b></div>
-    <button class="btn ghost" onclick="settleForm()">Settle</button><button class="btn" onclick="addExpense()">＋</button></div>`;
+  let h = `<div class="c-top row"><div class="grow"><div class="small mute">${bl.text}</div><b class="${bl.cls}" style="font-size:1.25rem">${bl.amt ? $(bl.amt) : 'All square'}</b></div>
+    ${aa()}<button class="btn ghost" onclick="settleForm()">Settle</button><button class="btn" onclick="addExpense()">＋</button></div>`;
   if (q.length) { const e = q[0], o = owed(e), d = delta(e), mineOwes = (d < 0) === (myParty() === 'us');
     const kind = e.draft ? 'Draft to confirm' : e.flag && !e.flag.resolvedBy ? `Flagged by ${who(e.flag.by)}` : `New since ${fmtD(S.lastSeen[S.me])}`;
     h += `<div class="pad small mute" style="padding-bottom:0">${q.length} to check · ${kind}</div>
@@ -400,13 +472,13 @@ function VariantC() { const bl = balanceLine(); const q = queue();
       <div style="margin-top:6px">${e.kind === 'settlement' ? `${PARTIES[e.from]} sent ${PARTIES[e.to]}` :
         `${PARTIES[e.paidBy]} paid · <b class="${mineOwes ? 'owe-them' : 'owe-us'}">${mineOwes ? 'you owe' : 'you’re owed'} ${$(o.cents)}</b> (${shareText(e)})`}</div>
       <div class="small mute" style="margin-top:8px">${e.source ? `✦ ${e.source.agent} from ${e.source.chat} · YNAB ${e.source.ynab}` : `by ${who(e.author)}`}</div>
-      ${e.flag && !e.flag.resolvedBy ? `<div class="small" style="margin-top:10px;color:var(--flag)">⚑ “${e.flag.note}”</div>` : ''}
+      ${e.flag && !e.flag.resolvedBy ? `<div class="small" style="margin-top:10px;color:var(--flag)">⚑ “${flagText(e)}”</div>` : ''}
       <div class="c-actions">
         ${e.draft ? `<button class="btn ok" onclick="confirmDraft('${e.id}');closeSheet()">✓ Confirm</button><button class="btn ghost" onclick="del('${e.id}')">Discard</button>`
         : e.flag && !e.flag.resolvedBy ? `<button class="btn ok" onclick="openEntry('${e.id}')">Resolve…</button><button class="btn ghost" onclick="markReviewed('${e.id}');render()">Later</button>`
         : `<button class="btn ok" onclick="markReviewed('${e.id}');render()">✓ Looks right</button><button class="btn flag" onclick="markReviewed('${e.id}');flagForm('${e.id}')">⚑ Flag</button>`}
       </div><button class="btn ghost block" style="margin-top:10px;background:none" onclick="openEntry('${e.id}')">Details & History</button></div>`;
-  } else h += `<div class="c-card" style="text-align:center"><div style="font-size:40px">✓</div><h2>All caught up</h2><div class="mute small">Nothing new since you last checked.</div></div>`;
+  } else h += `<div class="c-card" style="text-align:center"><div style="font-size:2.5rem">✓</div><h2>All caught up</h2><div class="mute small">Nothing new since you last checked.</div></div>`;
   h += `<details><summary>Coming up (${upcoming().length})</summary>${upcoming().map(({ s, date }) => { const t = linkedTotal(s);
       return `<div class="kv" onclick="scheduleSheet('${s.id}')"><span>${fmtD(date)} · ${s.name}${s.end && s.end.total ? ` <span class="small mute">${$(s.end.total - t)} left</span>` : ''}</span><b>${$(s.amount)}</b></div>`; }).join('')}</details>
     <details ${query || cOpen ? 'open' : ''} ontoggle="cOpen=this.open"><summary>Everything (${live().length})</summary>${searchBox()}${live().filter(matches).sort(byDateDesc).map(entryRow).join('')}</details>`;
@@ -421,15 +493,16 @@ addEventListener('keydown', ev => { if (ev.target.closest('input,textarea,select
   if (ev.key === 'ArrowLeft') cycle(-1); if (ev.key === 'ArrowRight') cycle(1); if (ev.key === 'Escape') closeSheet(); });
 document.getElementById('as').innerHTML = Object.entries(PEOPLE).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join('');
 let cOpen = false;
-function render() { const qa = document.activeElement && document.activeElement.id === 'q', pos = qa && document.activeElement.selectionStart;
+function render() { applySize(); document.getElementById('as').value = S.me; const qa = document.activeElement && document.activeElement.id === 'q', pos = qa && document.activeElement.selectionStart;
   document.getElementById('vlabel').textContent = `${variant} (${VARIANTS[variant]})`;
   document.getElementById('fabmenu').innerHTML = ''; document.getElementById('fabmenu').classList.remove('open');
-  document.getElementById('app').innerHTML = { A:VariantA, B:VariantB, C:VariantC }[variant]();
+  document.getElementById('app').innerHTML = { A:VariantA, B:VariantB, C:VariantC, D:VariantD }[variant]();
   if (qa) { const q = document.getElementById('q'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }
   const bl = balanceLine();
   document.getElementById('state').textContent = JSON.stringify({
     viewingAs: PEOPLE[S.me].name + ' (' + PARTIES[myParty()] + ')', balance: bl.amt ? `${PARTIES[bl.debtor]} owes ${$(bl.amt)}` : 'square',
-    drafts: drafts().map(e => e.desc), openFlags: openFlags().map(e => `${e.desc} (by ${who(e.flag.by)})`),
+    drafts: drafts().map(e => e.desc), openFlags: openFlags().map(e => `${e.desc} (by ${who(e.flag.by)}: ${flagText(e)})`),
+    textSize: S.textSize[S.me],
     reviewQueue: queue().map(e => e.desc),
     schedules: S.schedules.map(s => ({ name:s.name, next:s.paused ? 'paused' : nextDue(s)[0], linked:$(linkedTotal(s)), ...(s.end ? { left:$(s.end.total - linkedTotal(s)) } : {}), skip:s.skip })),
     deleted: S.entries.filter(e => e.deleted).map(e => e.desc),
