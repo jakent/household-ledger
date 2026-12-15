@@ -16,6 +16,10 @@ _Avoid_: Side, team, group
 Someone with their own login who belongs to exactly one Party. A Person is recorded as payer, author, confirmer or flagger, but is never a side of a Balance.
 _Avoid_: User, member, account
 
+**Invite**:
+A single-use link one Person gives another so they can join a Party and sign in. A recovery link is the same thing for an existing Person who has lost every way to sign in: it keeps who they are and their History.
+_Avoid_: Signup, registration, account creation
+
 ## Money
 
 **Expense**:
