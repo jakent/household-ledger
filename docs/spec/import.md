@@ -17,6 +17,7 @@ For each row, each Party's net = the sum of its People's columns, in cents.
 - Otherwise, one Party positive: an **Expense** of `Cost`, paid by that Party; `paid_by_person_id` set if exactly one of its People has a positive column and that Person exists; the other Party's Share is an `amount` rule of −(its net); the payer takes the remainder.
 - Every Party's net zero (same-Party rows, self-paid): skipped, and listed in the report.
 - All imported Entries: confirmed, channel `import`, no actor, `source_import` = the raw row as JSON, date = the row's date.
+- A description longer than `MAX_DESCRIPTION` (200) is cut to 199 characters plus `…`; the full text stays in `source_import`. The dry run lists every cut description. An empty description becomes the Splitwise category, or `Splitwise import` if that is empty too.
 
 ## Reconciliation
 The Balance derived from the imported Entries must equal, for each Party, the sum of its People's `Total balance` cells, to the cent. On a mismatch, or any parse error, nothing is written and the report shows the difference.
