@@ -26,20 +26,20 @@ describe("agent tokens", () => {
   it("authenticate an agent as the Person who made the token, under the token's name", async () => {
     const { auth, created, browser } = await world();
     const me = await (await browser.get("/api/me")).json();
-    expect(auth.authenticateAgent(bearer(created.token))).toEqual({ person: expect.objectContaining({ id: me.person.id, householdId: me.person.householdId }), agentName: "Claude on phone" });
+    expect(auth.identity.authenticateAgent(bearer(created.token))).toEqual({ person: expect.objectContaining({ id: me.person.id, householdId: me.person.householdId }), agentName: "Claude on phone" });
   });
 
   it("do not authenticate without, or with the wrong, token", async () => {
     const { auth } = await world();
-    expect(auth.authenticateAgent(bearer(undefined))).toBeNull();
-    expect(auth.authenticateAgent(bearer("wrong"))).toBeNull();
-    expect(auth.authenticateAgent(new Request("https://x.test", { headers: { authorization: "Basic abc" } }))).toBeNull();
+    expect(auth.identity.authenticateAgent(bearer(undefined))).toBeNull();
+    expect(auth.identity.authenticateAgent(bearer("wrong"))).toBeNull();
+    expect(auth.identity.authenticateAgent(new Request("https://x.test", { headers: { authorization: "Basic abc" } }))).toBeNull();
   });
 
   it("record when they were last used", async () => {
     const { t, auth, created, browser } = await world();
     t.clock.now += 3 * DAY;
-    auth.authenticateAgent(bearer(created.token));
+    auth.identity.authenticateAgent(bearer(created.token));
     const [row] = await (await browser.get("/api/account/agent-tokens")).json();
     expect(row.lastUsedAt).toBe(new Date(t.clock.now).toISOString());
   });
@@ -51,9 +51,9 @@ describe("agent tokens", () => {
       t.clock.now += 50 * DAY;
       await browser.get("/api/me"); // keeps the browser's own session alive; the token needs no such thing
     }
-    expect(auth.authenticateAgent(bearer(created.token))).not.toBeNull();
+    expect(auth.identity.authenticateAgent(bearer(created.token))).not.toBeNull();
     expect((await browser.delete(`/api/account/agent-tokens/${created.id}`)).status).toBe(200);
-    expect(auth.authenticateAgent(bearer(created.token))).toBeNull();
+    expect(auth.identity.authenticateAgent(bearer(created.token))).toBeNull();
     const [row] = await (await browser.get("/api/account/agent-tokens")).json();
     expect(row.revokedAt).not.toBeNull();
   });

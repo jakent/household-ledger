@@ -38,13 +38,13 @@ export function runOperator(argv: string[], { db, config, now = Date.now }: Oper
     case "recovery-link": {
       const [personId] = rest;
       if (!personId) throw bad("A person id is required.");
-      const { link, expiresAt } = auth().operatorRecoveryLink(personId);
+      const { link, expiresAt } = auth().accounts.operatorRecoveryLink(personId);
       return `${link}\nSingle use; expires ${expiresAt}.`;
     }
     case "deactivate": {
       const [personId] = rest;
       if (!personId) throw bad("A person id is required.");
-      auth().deactivate(personId);
+      auth().accounts.deactivate(personId);
       return `Deactivated ${personId}: sessions, passkeys and agent tokens revoked.`;
     }
     default:

@@ -186,17 +186,17 @@ describe("deactivation, one layer at a time", () => {
     const { t, casey, caseyId } = await world();
     const { token } = await (await casey.browser.post("/api/account/agent-tokens", { name: "bot" })).json();
     const auth = createAuth({ db: t.db, config: t.config, now: () => t.clock.now });
-    expect(auth.authenticateAgent(bearer(token))).not.toBeNull();
+    expect(auth.identity.authenticateAgent(bearer(token))).not.toBeNull();
     deactivate(t, caseyId);
     reactivate(t, caseyId);
-    expect(auth.authenticateAgent(bearer(token))).toBeNull();
+    expect(auth.identity.authenticateAgent(bearer(token))).toBeNull();
   });
 
   it("an agent token's own deactivated check, token left unrevoked", async () => {
     const { t, casey, caseyId } = await world();
     const { token } = await (await casey.browser.post("/api/account/agent-tokens", { name: "bot" })).json();
     markDeactivated(t, caseyId);
-    expect(createAuth({ db: t.db, config: t.config, now: () => t.clock.now }).authenticateAgent(bearer(token))).toBeNull();
+    expect(createAuth({ db: t.db, config: t.config, now: () => t.clock.now }).identity.authenticateAgent(bearer(token))).toBeNull();
   });
 
   it("links bound to the Person are cancelled (a 7-day recovery link, Person reactivated)", async () => {

@@ -100,7 +100,7 @@ describe("operator deactivate", () => {
     expect((await signIn(new Browser(app), key)).status).toBe(401);
     expect((await register(new Browser(app), newKey(), { intent: "recovery", token: link })).status).toBe(410);
     const auth = createAuth({ db, config, now: () => clock.now });
-    expect(auth.authenticateAgent(new Request("https://x.test", { headers: { authorization: `Bearer ${agent.token}` } }))).toBeNull();
+    expect(auth.identity.authenticateAgent(new Request("https://x.test", { headers: { authorization: `Bearer ${agent.token}` } }))).toBeNull();
     expect(() => op("recovery-link", personId)).toThrow(/not found/i);
   });
 });

@@ -126,7 +126,7 @@ export async function secondHousehold(t: TestApp) {
   const other = createHousehold(t.db, { name: "Other Household", timeZone: "America/Chicago", parties: [{ name: "Elm", people: ["Drew"] }, { name: "Oak", people: [] }] });
   const drew = other.people[0]!;
   const auth = createAuth({ db: t.db, config: t.config, now: () => t.clock.now });
-  const { link } = auth.operatorRecoveryLink(drew.id);
+  const { link } = auth.accounts.operatorRecoveryLink(drew.id);
   const browser = new Browser(t.app);
   const res = await register(browser, newKey(), { intent: "recovery", token: new URL(link).hash.slice("#token=".length) });
   if (res.status !== 200) throw new Error(`second household sign-in failed: ${res.status}`);
@@ -140,7 +140,7 @@ export function markDeactivated(t: TestApp, personId: string) {
 
 /** The full operator deactivation. */
 export function deactivate(t: TestApp, personId: string) {
-  createAuth({ db: t.db, config: t.config, now: () => t.clock.now }).deactivate(personId);
+  createAuth({ db: t.db, config: t.config, now: () => t.clock.now }).accounts.deactivate(personId);
 }
 
 export async function personId(browser: Browser): Promise<string> {

@@ -73,7 +73,7 @@ const CASES: Record<string, (w: World) => Promise<void>> = {
   "POST /api/account/agent-tokens": async (w) => {
     const made = await (await w.intruder.post("/api/account/agent-tokens", { name: "mine" })).json();
     const auth = createAuth({ db: w.t.db, config: w.t.config, now: () => w.t.clock.now });
-    const who = auth.authenticateAgent(new Request("https://x.test", { headers: { authorization: `Bearer ${made.token}` } }));
+    const who = auth.identity.authenticateAgent(new Request("https://x.test", { headers: { authorization: `Bearer ${made.token}` } }));
     expect(who?.person.householdId).not.toBe(w.t.household.householdId);
   },
   "DELETE /api/account/agent-tokens/:id": async (w) => {

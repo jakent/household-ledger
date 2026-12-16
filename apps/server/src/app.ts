@@ -5,7 +5,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
-import { createAuth, type Auth } from "./auth";
+import { createAuth, type Identity } from "./auth";
 import type { Config } from "./config";
 import type { Db } from "./db/client";
 import { householdDb, type HouseholdDb } from "./db/household";
@@ -17,7 +17,7 @@ const SESSION_COOKIE = "hl_session";
 const CHALLENGE_COOKIE = "hl_challenge";
 const MAX_BODY_BYTES = 64 * 1024;
 
-type Session = NonNullable<ReturnType<Auth["resolveSession"]>>;
+type Session = NonNullable<ReturnType<Identity["resolveSession"]>>;
 /** `session` and `hdb` are set only behind the session check: a `HouseholdDb` for the session's Person, acting through the UI. */
 export type Env = { Variables: { session: Session | null; hdb: HouseholdDb | undefined } };
 
@@ -53,7 +53,7 @@ const RegisterOptions = z.discriminatedUnion("intent", [SetupIntent, InviteInten
 const RegisterVerify = z.object({ name: z.string().trim().min(1).max(60), response: z.looseObject({ id: z.string() }) });
 
 export function createApp({ config, db, now = Date.now, log = console.log }: AppDeps) {
-  const auth = createAuth({ db, config, now });
+  const { identity, accounts } = createAuth({ db, config, now });
   const app = new Hono<Env>();
 
   app.use(async (c, next) => {
@@ -98,25 +98,25 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
   });
   api.use(async (c, next) => {
     const token = getCookie(c, SESSION_COOKIE);
-    const session = auth.resolveSession(token);
+    const session = identity.resolveSession(token);
     c.set("session", session);
     await next();
     // The session slid forward; the cookie slides with it, unless the handler already replaced or cleared it.
     if (session && token && !c.res.headers.getSetCookie().some((sc) => sc.startsWith(`${SESSION_COOKIE}=`))) startSession(c, { token, expiresAt: new Date(session.expiresAt) });
   });
 
-  api.get("/auth/status", (c) => c.json(auth.status(c.req.header("x-setup-token"))));
+  api.get("/auth/status", (c) => c.json(accounts.status(c.req.header("x-setup-token"))));
 
   api.post("/auth/register/options", async (c) => {
     const body = RegisterOptions.parse(await c.req.json().catch(() => ({})));
-    const { options, challengeId } = await auth.beginRegistration(body, c.get("session"));
+    const { options, challengeId } = await accounts.beginRegistration(body, c.get("session"));
     setChallengeCookie(c, challengeId);
     return c.json(options);
   });
 
   api.post("/auth/register/verify", async (c) => {
     const body = RegisterVerify.parse(await c.req.json().catch(() => ({})));
-    const { session } = await auth.finishRegistration({
+    const { session } = await accounts.finishRegistration({
       challengeId: takeChallengeCookie(c),
       response: body.response as never,
       name: body.name,
@@ -127,20 +127,20 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
   });
 
   api.post("/auth/login/options", async (c) => {
-    const { options, challengeId } = await auth.beginSignIn();
+    const { options, challengeId } = await accounts.beginSignIn();
     setChallengeCookie(c, challengeId);
     return c.json(options);
   });
 
   api.post("/auth/login/verify", async (c) => {
     const body = z.object({ response: z.looseObject({ id: z.string() }) }).parse(await c.req.json().catch(() => ({})));
-    const { session } = await auth.finishSignIn({ challengeId: takeChallengeCookie(c), response: body.response as never, userAgent: c.req.header("user-agent") ?? "" });
+    const { session } = await accounts.finishSignIn({ challengeId: takeChallengeCookie(c), response: body.response as never, userAgent: c.req.header("user-agent") ?? "" });
     startSession(c, session);
     return c.json({ ok: true });
   });
 
   api.post("/auth/logout", (c) => {
-    auth.endSession(getCookie(c, SESSION_COOKIE));
+    accounts.endSession(getCookie(c, SESSION_COOKIE));
     deleteCookie(c, SESSION_COOKIE, { path: "/", secure: config.secureCookies });
     return c.json({ ok: true });
   });
@@ -154,12 +154,12 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
 
   api.get("/me", (c) => {
     const { person } = c.get("session")!;
-    const h = auth.household(person.householdId)!;
+    const h = accounts.household(person.householdId)!;
     return c.json({ person, household: { id: h.id, name: h.name, timeZone: h.timeZone } });
   });
 
-  api.get("/account/household", (c) => c.json(auth.household(c.get("session")!.person.householdId)));
-  api.route("/account", accountRoutes(auth, { clearSession: (c) => deleteCookie(c, SESSION_COOKIE, { path: "/", secure: config.secureCookies }) }));
+  api.get("/account/household", (c) => c.json(accounts.household(c.get("session")!.person.householdId)));
+  api.route("/account", accountRoutes(accounts, { clearSession: (c) => deleteCookie(c, SESSION_COOKIE, { path: "/", secure: config.secureCookies }) }));
 
   api.all("*", () => {
     throw new LedgerError("not_found", "No such route.");

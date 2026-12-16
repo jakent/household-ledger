@@ -52,7 +52,7 @@ describe("recovery links are visible to the issuer and the target", () => {
 
   it("an operator link (no issuer) is listed to its target", async () => {
     const { t, casey, caseyId } = await world();
-    createAuth({ db: t.db, config: t.config, now: () => t.clock.now }).operatorRecoveryLink(caseyId);
+    createAuth({ db: t.db, config: t.config, now: () => t.clock.now }).accounts.operatorRecoveryLink(caseyId);
     expect(await (await casey.browser.get("/api/account/recovery-links")).json()).toEqual([expect.objectContaining({ personId: caseyId, issuedBy: null })]);
   });
 });
@@ -72,7 +72,7 @@ describe("a passkey added through recovery says who issued the link", () => {
 
   it("an operator link shows as operator recovery, with no one named", async () => {
     const { t, caseyId } = await world();
-    const { link } = createAuth({ db: t.db, config: t.config, now: () => t.clock.now }).operatorRecoveryLink(caseyId);
+    const { link } = createAuth({ db: t.db, config: t.config, now: () => t.clock.now }).accounts.operatorRecoveryLink(caseyId);
     const fresh = new Browser(t.app);
     await register(fresh, newKey(), { intent: "recovery", token: new URL(link).hash.slice("#token=".length) }, "Laptop");
     const list = await (await fresh.get("/api/account/passkeys")).json();
