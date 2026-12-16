@@ -1,0 +1,14 @@
+{
+  "name": "household-ledger",
+  "private": true,
+  "packageManager": "pnpm@12.26.0",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm --filter @hl/server db:generate",
+    "db:seed": "pnpm --filter @hl/server db:seed"
+  },
+  "devDependencies": { "typescript": "^7.0.2" }
+}
