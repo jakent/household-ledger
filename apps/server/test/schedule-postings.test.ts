@@ -73,7 +73,8 @@ describe("a month held by a live linked Entry is not posted", () => {
     expect(w.avery.getSchedule(s.id).skips).toEqual([]);
     const posted = run("2026-03-06").posted;
     expect(posted.filter((p) => p.scheduleId === water.id).map((p) => p.dueDate)).toEqual(["2026-03-05"]);
-    expect(posted.filter((p) => p.scheduleId === s.id).map((p) => p.dueDate)).toEqual(["2026-02-10", "2026-03-10"]);
+    expect(posted.filter((p) => p.scheduleId === s.id).map((p) => p.dueDate)).toEqual(["2026-02-10"]);
+    expect(run("2026-03-10").posted.filter((p) => p.scheduleId === s.id).map((p) => p.dueDate)).toEqual(["2026-03-10"]);
   });
 
   it("a manual Expense for another day of the month holds the month, even after the day changes", () => {
@@ -133,5 +134,6 @@ describe("skips are only set by a Person", () => {
     w.avery.deleteEntry(jan!.entryId);
     w.avery.unlinkSchedule(feb!.entryId);
     expect(w.avery.getSchedule(s.id).skips).toEqual([]);
+    expect(run("2026-02-13").posted).toEqual([]); // both months are recorded
   });
 });

@@ -14,32 +14,7 @@ function setup(end?: Parameters<ReturnType<typeof makeWorld>["avery"]["createSch
   return { w, s, run, actions };
 }
 
-describe("a removed posting stays removed", () => {
-  it("deleting a posted Expense skips its Due date, and restoring it lifts the skip", () => {
-    const { w, s, run, actions } = setup();
-    const [jan] = run("2026-02-12").posted;
-    w.avery.deleteEntry(jan!.entryId);
-    expect(w.avery.getSchedule(s.id).skips).toEqual(["2026-01-10"]);
-    expect(actions()).toEqual(["create", "skip"]);
-    run("2026-02-13");
-    expect(w.avery.getSchedule(s.id).expenses.map((e) => e.date)).toEqual(["2026-02-10"]);
-    w.avery.restoreEntry(jan!.entryId);
-    expect(w.avery.getSchedule(s.id).skips).toEqual([]);
-    expect(actions()).toEqual(["create", "skip", "edit"]);
-  });
-
-  it("unlinking an Expense skips its Due date, and linking it again lifts the skip", () => {
-    const { w, s, run } = setup();
-    const [jan] = run("2026-01-12").posted;
-    const e = w.avery.unlinkSchedule(jan!.entryId);
-    expect(e.scheduleId).toBeNull();
-    expect(w.avery.getSchedule(s.id).skips).toEqual(["2026-01-10"]);
-    run("2026-01-13");
-    expect(w.avery.getSchedule(s.id).expenses).toEqual([]);
-    w.avery.linkSchedule(jan!.entryId, s.id, "2026-01-10");
-    expect(w.avery.getSchedule(s.id)).toMatchObject({ skips: [], expenses: [{ id: jan!.entryId }] });
-  });
-
+describe("removing an Expense never adds a skip", () => {
   it("deleting or unlinking an Expense with no Due date adds no skip, and a Draft discard neither", () => {
     const { w, s } = setup();
     const e = w.avery.createExpense({ date: "2026-01-02", amountCents: 50, payerPartyId: w.riverside, categoryId: s.categoryId, scheduleId: s.id });

@@ -16,7 +16,7 @@ function setup(end?: Parameters<ReturnType<typeof makeWorld>["avery"]["createSch
   return { w, s, run, actions, agent, expense };
 }
 
-describe("only a confirmed Expense the Schedule created adds a skip", () => {
+describe("moving or removing an Expense never adds a skip", () => {
   it("an agent Draft re-linked from January 10 to February 10 leaves January postable", () => {
     const { w, s, run, agent, expense } = setup();
     const d = expense(agent, "2026-01-10");
@@ -60,13 +60,6 @@ describe("only a confirmed Expense the Schedule created adds a skip", () => {
     expect(actions()).toEqual(["create"]);
   });
 
-  it("re-linking a posting to a different Schedule skips its Due date on the first", () => {
-    const { w, s, run } = setup();
-    const other = w.avery.createSchedule({ description: "Water", amountCents: 50, payerPartyId: w.riverside, categoryId: s.categoryId, dayOfMonth: 5, firstDueDate: "2026-03-05" });
-    const [jan] = run("2026-01-12").posted;
-    w.avery.linkSchedule(jan!.entryId, other.id, "2026-03-05");
-    expect(w.avery.getSchedule(s.id).skips).toEqual(["2026-01-10"]);
-  });
 });
 
 describe("a day change never posts a month twice", () => {
@@ -75,7 +68,7 @@ describe("a day change never posts a month twice", () => {
     run("2026-02-10");
     w.setToday("2026-02-11");
     const v = w.avery.editSchedule(s.id, { dayOfMonth: 20 });
-    expect(v).toMatchObject({ postFrom: "2026-03-20", next: { dueDate: "2026-03-20" } });
+    expect(v).toMatchObject({ postFrom: "2026-02-20", next: { dueDate: "2026-03-20" } });
     expect(run("2026-02-25").posted).toEqual([]);
     expect(run("2026-03-20").posted.map((p) => p.dueDate)).toEqual(["2026-03-20"]);
   });
@@ -119,6 +112,7 @@ describe("post_from on a payer change", () => {
   it("moves once a Due date is held", () => {
     const { w, s, run } = setup();
     run("2026-01-12");
+    w.setToday("2026-01-12");
     const v = w.avery.editSchedule(s.id, { payerPartyId: w.hilltop, shares: { [w.riverside]: half } });
     expect(v.postFrom).toBe("2026-02-10");
   });
@@ -156,7 +150,7 @@ describe("un-ending", () => {
     const b = w.avery.createSchedule({ description: "Water", amountCents: 50, payerPartyId: w.riverside, categoryId: s.categoryId, dayOfMonth: 5, firstDueDate: "2026-03-05" });
     w.avery.linkSchedule(jan, b.id, "2026-03-05");
     expect(w.avery.getSchedule(s.id)).toMatchObject({ ended: false, postFrom: "2026-02-10" });
-    expect(actions()).toEqual(["create", "skip", "edit"]);
+    expect(actions()).toEqual(["create", "edit"]);
   });
 
   it("an un-end that would not move post_from writes no History", () => {
@@ -165,29 +159,11 @@ describe("un-ending", () => {
     w.avery.editSchedule(s.id, { end: { kind: "count", count: 1 } }); // Ended again
     w.avery.deleteEntry(jan);
     expect(w.avery.getSchedule(s.id)).toMatchObject({ ended: false, postFrom: "2026-02-10" });
-    expect(actions()).toEqual(["create", "edit", "edit", "skip"]);
+    expect(actions()).toEqual(["create", "edit", "edit"]);
   });
 });
 
-describe("taking a skip back", () => {
-  it("restoring a posting whose Due date is no longer skipped writes no Schedule History", () => {
-    const { w, s, run, actions } = setup();
-    const [jan] = run("2026-01-10").posted;
-    w.avery.deleteEntry(jan!.entryId);
-    w.avery.unskipDueDate(s.id, "2026-01-10");
-    w.avery.restoreEntry(jan!.entryId);
-    expect(actions()).toEqual(["create", "skip", "edit"]);
-  });
-
-  it("restoring a posting of a deleted Schedule writes no Schedule History", () => {
-    const { w, s, run, actions } = setup();
-    const [jan] = run("2026-01-12").posted;
-    w.avery.deleteEntry(jan!.entryId);
-    w.avery.deleteSchedule(s.id);
-    w.avery.restoreEntry(jan!.entryId);
-    expect(actions()).toEqual(["create", "skip", "delete"]);
-  });
-
+describe("re-linking a posting", () => {
   it("re-linking a posting to the same Schedule and Due date changes nothing on the Schedule", () => {
     const { w, s, run, actions } = setup();
     const [jan] = run("2026-01-12").posted;
