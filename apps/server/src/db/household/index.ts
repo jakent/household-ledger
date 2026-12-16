@@ -8,10 +8,13 @@ import { eq } from "drizzle-orm";
 import * as t from "../schema";
 import { assertActorShape, requirePerson, inTransaction, type Ctx } from "./context";
 import { entries } from "./entries";
+import { schedules } from "./schedules";
 import { flags, notes } from "./notes-flags";
-import type { Actor, EntryPatch, SearchQuery } from "./types";
+import type { Actor, EntryPatch, NewSchedule, SchedulePatch, SearchQuery } from "./types";
 
 export type * from "./types";
+export { postDue } from "./posting";
+export type { PostDueOptions, PostDueResult, PostedDue, FailedDue } from "./posting";
 
 // Shared by every HouseholdDb so ids sort in write order even across instances.
 const nextId = monotonicFactory();
@@ -40,7 +43,7 @@ export function householdDb(db: Db, householdId: string, actor: Actor, opts: Hou
     createExpense: (input: Parameters<typeof entries.createExpense>[1]) => entries.createExpense(ctx, input),
     createSettlement: (input: Parameters<typeof entries.createSettlement>[1]) => entries.createSettlement(ctx, input),
     getEntry: (id: string) => entries.getEntry(ctx, id),
-    getHistory: (subject: { kind: "entry" | "category"; id: string }) => entries.getHistory(ctx, subject),
+    getHistory: (subject: { kind: "entry" | "category" | "schedule"; id: string }) => entries.getHistory(ctx, subject),
     editEntry: (id: string, patch: EntryPatch) => entries.editEntry(ctx, id, patch),
     confirmEntry: (id: string) => entries.confirmEntry(ctx, id),
     discardEntry: (id: string) => entries.discardEntry(ctx, id),
@@ -62,6 +65,15 @@ export function householdDb(db: Db, householdId: string, actor: Actor, opts: Hou
     editCategory: (id: string, patch: Parameters<typeof categories.edit>[2]) => categories.edit(ctx, id, patch),
     archiveCategory: (id: string) => categories.archive(ctx, id),
     unarchiveCategory: (id: string) => categories.unarchive(ctx, id),
+    createSchedule: (input: NewSchedule) => schedules.create(ctx, input),
+    editSchedule: (id: string, patch: SchedulePatch) => schedules.edit(ctx, id, patch),
+    pauseSchedule: (id: string) => schedules.pause(ctx, id),
+    resumeSchedule: (id: string) => schedules.resume(ctx, id),
+    skipDueDate: (id: string, dueDate: string) => schedules.skip(ctx, id, dueDate),
+    unskipDueDate: (id: string, dueDate: string) => schedules.unskip(ctx, id, dueDate),
+    deleteSchedule: (id: string) => schedules.delete(ctx, id),
+    getSchedule: (id: string) => schedules.get(ctx, id),
+    listSchedules: () => schedules.list(ctx),
   };
 }
 
