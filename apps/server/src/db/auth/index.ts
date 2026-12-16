@@ -1,3 +1,5 @@
+import type { DisplayPreferencesPatch, DisplayPreferences, HouseholdView } from "@hl/shared";
+import type { z } from "zod";
 import { alias } from "drizzle-orm/sqlite-core";
 import { and, asc, count, eq, gt, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { ulid } from "ulid";
@@ -320,8 +322,19 @@ export function authDb(db: Db, now: () => string) {
       db.delete(t.session).where(eq(t.session.tokenHash, tokenHash)).run();
     },
 
+    /** Text size, bold and contrast, saved on the Person (docs/spec/ui.md § Settings). */
+    displayPreferences(personId: string): DisplayPreferences {
+      const row = db.select({ textSize: t.person.textSize, bold: t.person.bold, highContrast: t.person.highContrast }).from(t.person).where(eq(t.person.id, personId)).get();
+      return row ?? { textSize: 0, bold: false, highContrast: false };
+    },
+
+    setDisplayPreferences(personId: string, patch: z.output<typeof DisplayPreferencesPatch>): DisplayPreferences {
+      if (Object.keys(patch).length > 0) db.update(t.person).set(patch).where(eq(t.person.id, personId)).run();
+      return this.displayPreferences(personId);
+    },
+
     /** The Household with its Parties and their active People. */
-    household(householdId: string) {
+    household(householdId: string): HouseholdView | null {
       const h = db.select().from(t.household).where(eq(t.household.id, householdId)).get();
       if (!h) return null;
       const people = db.select().from(t.person).where(and(eq(t.person.householdId, householdId), isNull(t.person.deactivatedAt))).orderBy(asc(t.person.displayName)).all();

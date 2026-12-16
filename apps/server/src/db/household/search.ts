@@ -1,8 +1,9 @@
+import { MAX_PAGE } from "@hl/shared";
 import { and, desc, eq, gte, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { LedgerError } from "../../errors";
 import * as t from "../schema";
-import { inTransaction, type Ctx } from "./context";
-import type { SearchQuery, SearchResult } from "./types";
+import { assertDate, inTransaction, type Ctx } from "./context";
+import type { NeedsALook, SearchQuery, SearchResult } from "./types";
 import { entryView } from "./views";
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -37,9 +38,20 @@ function decodeCursor(cursor: string): [string, string] {
 const exists = (table: string, col: string, extra = "") =>
   sql.raw(`EXISTS (SELECT 1 FROM ${table} WHERE ${table}.${col} = "entry"."id"${extra})`);
 
+/** Drafts and open-Flag Entries, newest first (at most 200 of each). */
+export function needsALook(ctx: Ctx): NeedsALook {
+  return {
+    drafts: search(ctx, { status: "draft", limit: MAX_PAGE }).entries,
+    flagged: search(ctx, { hasOpenFlag: true, limit: MAX_PAGE }).entries,
+  };
+}
+
 /** Newest first (date, then id), cursor paginated; deleted Entries only on request. */
 export function search(ctx: Ctx, q: SearchQuery): SearchResult {
-  const limit = Math.min(Math.max(q.limit ?? 50, 1), 200);
+  const limit = q.limit ?? 50;
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE) throw new LedgerError("invalid_input", `limit must be a whole number from 1 to ${MAX_PAGE}.`);
+  if (q.dateFrom !== undefined) assertDate(q.dateFrom, "dateFrom");
+  if (q.dateTo !== undefined) assertDate(q.dateTo, "dateTo");
   return inTransaction(ctx, (tx) => {
     const words = (q.text ?? "").replace(/[$,]/g, "").split(/\s+/).filter(Boolean);
     const cursor = q.cursor ? decodeCursor(q.cursor) : null;

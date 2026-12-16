@@ -2,7 +2,7 @@ import { monotonicFactory } from "ulid";
 import { LedgerError } from "../../errors";
 import type { Db } from "../client";
 import { getBalance } from "./balance";
-import { search } from "./search";
+import { needsALook, search } from "./search";
 import { categories } from "./categories";
 import { eq } from "drizzle-orm";
 import * as t from "../schema";
@@ -10,7 +10,7 @@ import { assertActorShape, requirePerson, inTransaction, type Ctx } from "./cont
 import { entries } from "./entries";
 import { schedules } from "./schedules";
 import { flags, notes } from "./notes-flags";
-import type { Actor, DraftPatch, EntryPatch, NewSchedule, SchedulePatch, SearchQuery } from "./types";
+import type { Actor, BalanceOptions, CategoryListOptions, CategoryPatch, DraftPatch, EntryPatch, NewCategory, NewExpense, NewSchedule, NewSettlement, SchedulePatch, SearchQuery } from "./types";
 
 export type * from "./types";
 export { postDue } from "./posting";
@@ -40,13 +40,15 @@ export function householdDb(db: Db, householdId: string, actor: Actor, opts: Hou
   });
 
   return {
-    createExpense: (input: Parameters<typeof entries.createExpense>[1]) => entries.createExpense(ctx, input),
-    createSettlement: (input: Parameters<typeof entries.createSettlement>[1]) => entries.createSettlement(ctx, input),
+    createExpense: (input: NewExpense) => entries.createExpense(ctx, input),
+    createSettlement: (input: NewSettlement) => entries.createSettlement(ctx, input),
     getEntry: (id: string) => entries.getEntry(ctx, id),
     getHistory: (subject: { kind: "entry" | "category" | "schedule"; id: string }) => entries.getHistory(ctx, subject),
     editEntry: (id: string, patch: EntryPatch) => entries.editEntry(ctx, id, patch),
     editDraft: (id: string, patch: DraftPatch) => entries.editDraft(ctx, id, patch),
     confirmEntry: (id: string) => entries.confirmEntry(ctx, id),
+    /** Confirms each Draft in its own transaction; one refusal does not stop the rest. */
+    confirmEntries: (ids: string[]) => entries.confirmEntries(ctx, ids),
     discardEntry: (id: string) => entries.discardEntry(ctx, id),
     deleteEntry: (id: string) => entries.deleteEntry(ctx, id),
     restoreEntry: (id: string, opts?: { duplicateReason?: string }) => entries.restoreEntry(ctx, id, opts),
@@ -59,11 +61,13 @@ export function householdDb(db: Db, householdId: string, actor: Actor, opts: Hou
     deleteNote: (noteId: string) => notes.delete(ctx, noteId),
     raiseFlag: (entryId: string, note: string) => flags.raise(ctx, entryId, note),
     resolveFlag: (entryId: string, opts: { note?: string } = {}) => flags.resolve(ctx, entryId, opts),
-    getBalance: (opts?: { assumeConfirmed?: string[] }) => getBalance(ctx, opts),
+    getBalance: (opts?: BalanceOptions) => getBalance(ctx, opts),
     search: (q: SearchQuery = {}) => search(ctx, q),
-    listCategories: (opts?: { includeArchived?: boolean }) => categories.list(ctx, opts),
-    createCategory: (input: Parameters<typeof categories.create>[1]) => categories.create(ctx, input),
-    editCategory: (id: string, patch: Parameters<typeof categories.edit>[2]) => categories.edit(ctx, id, patch),
+    /** What waits on a Person: every Draft, and every Entry with an open Flag. */
+    needsALook: () => needsALook(ctx),
+    listCategories: (opts?: CategoryListOptions) => categories.list(ctx, opts),
+    createCategory: (input: NewCategory) => categories.create(ctx, input),
+    editCategory: (id: string, patch: CategoryPatch) => categories.edit(ctx, id, patch),
     archiveCategory: (id: string) => categories.archive(ctx, id),
     unarchiveCategory: (id: string) => categories.unarchive(ctx, id),
     createSchedule: (input: NewSchedule) => schedules.create(ctx, input),

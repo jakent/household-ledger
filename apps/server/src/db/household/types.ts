@@ -1,13 +1,16 @@
-import type { EndCondition, PairBalance, Posting, Remaining, ShareRule } from "@hl/shared";
-import type { StoredRule } from "../rules";
+import type {
+  BalanceQuery, CategoryListQuery, CategoryPatch as CategoryPatchBody, EndCondition, EntryPatch as EntryPatchBody, EntrySearchQuery, NewCategory as NewCategoryBody,
+  NewExpense as NewExpenseBody, NewSettlement as NewSettlementBody, PairBalance, Posting, Remaining,
+} from "@hl/shared";
+import type { z } from "zod";
 
-export type Channel = (typeof CHANNELS)[number];
-export type EntryKind = "expense" | "settlement";
-export type EntryStatus = "draft" | "confirmed";
-export type SettlementMethod = (typeof SETTLEMENT_METHODS)[number];
-
-export const CHANNELS = ["ui", "mcp", "schedule", "import"] as const;
-export const SETTLEMENT_METHODS = ["venmo", "zelle", "cash", "other"] as const;
+// The shapes the API returns live in @hl/shared, so the web app sees what the services return.
+export { CHANNELS, SETTLEMENT_METHODS } from "@hl/shared";
+export type {
+  Channel, CategoryView, ConfirmResult, EntryDetail, EntryKind, EntryStatus, EntrySummary, EntryView, FlagView, HistoryView, LedgerBalance, NeedsALook, NoteView,
+  SearchResult, SettlementMethod, ShareView, SharesInput, StoredRule,
+} from "@hl/shared";
+import type { Channel, EntryKind, EntryStatus, EntrySummary, EntryView, SettlementMethod, SharesInput } from "@hl/shared";
 
 /**
  * Who is writing. A Person writes through the UI; a Person's agent writes over
@@ -19,188 +22,37 @@ export type Actor =
   | { channel: "mcp"; personId: string; agentName: string }
   | { channel: "schedule" | "import"; personId: null };
 
-/** Rules for the non-paying Parties, by Party id. The payer's rule, if given, is ignored. */
-export type SharesInput = Record<string, ShareRule>;
-
-export interface ShareView {
-  partyId: string;
-  rule: StoredRule;
-  owedCents: number;
-}
-
-export interface FlagView {
-  id: string;
-  entryId: string;
-  raisedByPersonId: string;
-  raisedAt: string;
-  noteId: string;
-  resolvedByPersonId: string | null;
-  resolvedAt: string | null;
-  resolutionNoteId: string | null;
-}
-
-export interface EntryView {
-  id: string;
-  kind: EntryKind;
-  status: EntryStatus;
-  payerPartyId: string;
-  paidByPersonId: string | null;
-  payeePartyId: string | null;
-  date: string;
-  amountCents: number;
-  description: string;
-  categoryId: string | null;
-  scheduleId: string | null;
-  dueDate: string | null;
-  settlementMethod: SettlementMethod | null;
-  sourceAgent: string | null;
-  sourceChat: string | null;
-  ynabTransactionId: string | null;
-  duplicateReason: string | null;
-  sourceImport: string | null;
-  createdByPersonId: string | null;
-  createdChannel: Channel;
-  confirmedByPersonId: string | null;
-  confirmedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-  deletedAt: string | null;
-  /** One row per Party for an Expense (the payer's is the remainder); none for a Settlement. */
-  shares: ShareView[];
-  openFlag: FlagView | null;
-}
-
-export interface EntrySummary {
-  id: string;
-  kind: EntryKind;
-  status: EntryStatus;
-  date: string;
-  amountCents: number;
-  description: string;
-}
-
-export interface NoteView {
-  id: string;
-  entryId: string;
-  authorPersonId: string;
-  channel: Channel;
-  /** null once deleted: the text lives on in History. */
-  body: string | null;
-  createdAt: string;
-  editedAt: string | null;
-  deletedAt: string | null;
-}
-
-export interface HistoryView {
-  id: string;
-  subjectKind: "entry" | "schedule" | "note" | "category";
-  subjectId: string;
-  action: string;
-  actorPersonId: string | null;
-  channel: Channel;
-  at: string;
-  before: unknown;
-  after: unknown;
-  reason: string | null;
-}
-
-export interface EntryDetail extends EntryView {
-  notes: NoteView[];
-  flags: FlagView[];
-  history: HistoryView[];
-}
-
-export interface CategoryView {
-  id: string;
-  name: string;
-  archivedAt: string | null;
-  /** Default rule for each Party (the payer's is ignored when an Expense is written). */
-  shares: SharesInput;
-}
-
-export interface NewExpense {
-  date: string;
-  amountCents: number;
-  description?: string;
-  payerPartyId: string;
-  paidByPersonId?: string;
-  categoryId?: string;
-  /** Omit to use the Category's defaults. */
-  shares?: SharesInput;
-  scheduleId?: string;
-  dueDate?: string;
+/**
+ * What a write or a search is given. The shapes are the JSON API's zod schemas
+ * (packages/shared/src/api.ts), so a renamed field fails typecheck on both sides.
+ * The Source fields are not in those schemas: a Person's entries have no Source
+ * (GLOSSARY), so only an agent or an import supplies them, and the service
+ * refuses them from the UI (`refuseSourceFromUi`).
+ */
+interface SourceFields {
   sourceChat?: string;
   ynabTransactionId?: string;
   duplicateReason?: string;
 }
 
-export interface NewSettlement {
-  date: string;
-  amountCents: number;
-  payerPartyId: string;
-  payeePartyId: string;
-  method?: SettlementMethod;
-  description?: string;
-  sourceChat?: string;
-  ynabTransactionId?: string;
-  duplicateReason?: string;
-}
-
+export type NewExpense = Omit<z.output<typeof NewExpenseBody>, "kind"> & SourceFields;
+export type NewSettlement = Omit<z.output<typeof NewSettlementBody>, "kind"> & SourceFields;
 /** `undefined` leaves a field alone; `null` clears an optional one. */
-export interface EntryPatch {
-  date?: string;
-  amountCents?: number;
-  description?: string;
-  payerPartyId?: string;
-  paidByPersonId?: string | null;
-  categoryId?: string | null;
-  /** Expense: replaces every Share. */
-  shares?: SharesInput;
-  /** Expense: after a payer change, take the Shares from the Category's defaults instead of `shares`. */
-  reapplyCategoryDefaults?: boolean;
-  payeePartyId?: string;
-  settlementMethod?: SettlementMethod | null;
-  sourceChat?: string | null;
-  ynabTransactionId?: string | null;
-  duplicateReason?: string;
-}
+export type EntryPatch = z.output<typeof EntryPatchBody> & { sourceChat?: string | null; ynabTransactionId?: string | null; duplicateReason?: string };
+/** Limit defaults to 50; 1 to 200. */
+export type SearchQuery = z.output<typeof EntrySearchQuery>;
+export type BalanceOptions = z.output<typeof BalanceQuery>;
+export type NewCategory = z.output<typeof NewCategoryBody>;
+export type CategoryPatch = z.output<typeof CategoryPatchBody>;
+export type CategoryListOptions = z.output<typeof CategoryListQuery>;
 
 /** An agent's edit of a Draft: the field changes plus, optionally, its Schedule link, all in one write. */
-export interface DraftPatch extends EntryPatch {
+export type DraftPatch = EntryPatch & {
   /** A Schedule to link (with `dueDate`), or `null` to unlink; `undefined` leaves the link alone. */
   scheduleId?: string | null;
   /** The Due date of the linked Schedule; needs a `scheduleId`. */
   dueDate?: string;
-}
-
-export interface SearchQuery {
-  text?: string;
-  kind?: EntryKind;
-  status?: EntryStatus;
-  hasOpenFlag?: boolean;
-  hasSourceAgent?: boolean;
-  hasNotes?: boolean;
-  categoryId?: string;
-  scheduleId?: string;
-  /** Inclusive, YYYY-MM-DD. */
-  dateFrom?: string;
-  dateTo?: string;
-  includeDeleted?: boolean;
-  cursor?: string;
-  /** Default 50, at most 200. */
-  limit?: number;
-}
-
-export interface SearchResult {
-  entries: EntryView[];
-  nextCursor: string | null;
-}
-
-export interface LedgerBalance {
-  pairs: PairBalance[];
-  draftCount: number;
-  openFlagCount: number;
-}
+};
 
 export type { EndCondition };
 

@@ -29,6 +29,7 @@ const STATUS: Record<ErrorCode, number> = {
   invite_unusable: 410,
   last_passkey: 409,
   already_set_up: 409,
+  unsupported_media_type: 415,
 };
 
 export interface HttpError {

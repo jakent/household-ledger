@@ -17,7 +17,7 @@ interface World extends McpWorld {
 
 async function world(): Promise<Omit<World, "otherPartyId" | "otherPayee">> {
   const w = await mcpWorld();
-  const confirmed = w.ui.createExpense({ date: "2026-12-01", amountCents: 20000, description: "Secret electric", payerPartyId: w.t.riverside, categoryId: w.utilities.id, ynabTransactionId: "a-ynab" });
+  const confirmed = w.ui.confirmEntry(w.agent.createExpense({ date: "2026-12-01", amountCents: 20000, description: "Secret electric", payerPartyId: w.t.riverside, categoryId: w.utilities.id, ynabTransactionId: "a-ynab" }).id);
   const noteId = w.ui.addNote(confirmed.id, "private note").id;
   const scheduleId = w.ui.createSchedule({ description: "Secret rent", amountCents: 100000, payerPartyId: w.t.riverside, categoryId: w.utilities.id, dayOfMonth: 1, firstDueDate: "2027-01-01" }).id;
   const drafted = await w.asAvery.call("draft_expenses", { items: [{ date: "2026-12-05", amount_cents: 999, description: "Secret draft", payer_party_id: w.t.riverside, category_id: w.utilities.id }] });

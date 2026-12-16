@@ -50,6 +50,13 @@ describe("recovery links are visible to the issuer and the target", () => {
     expect((await register(new Browser(t.app), newKey(), { intent: "recovery", token: link.token })).status).toBe(200);
   });
 
+  it("cancelling by the id of the caller's own Invite is a 404, and the Invite stays pending", async () => {
+    const { t, avery } = await world();
+    const invite = await (await avery.browser.post("/api/account/invites", { partyId: t.riverside, displayName: "Pending" })).json();
+    expect((await avery.browser.delete(`/api/account/recovery-links/${invite.id}`)).status).toBe(404);
+    expect(await (await avery.browser.get("/api/account/invites")).json()).toHaveLength(1);
+  });
+
   it("an operator link (no issuer) is listed to its target", async () => {
     const { t, casey, caseyId } = await world();
     createAuth({ db: t.db, config: t.config, now: () => t.clock.now }).accounts.operatorRecoveryLink(caseyId);

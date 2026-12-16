@@ -3,6 +3,7 @@ import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import type { ZodRawShape } from "zod";
 import type { HouseholdDb } from "../db/household";
 import { z } from "zod";
+import { MAX_AMOUNT_CENTS, MAX_FRACTION_TERM, MAX_PAGE } from "@hl/shared";
 import type { DraftPatch, NewExpense, SearchQuery } from "../db/household";
 import { sharesFromTool, sharesToTool, toSnake, type ShareIn } from "./convert";
 import { pairsOut, previewOf } from "./previews";
@@ -41,10 +42,12 @@ export function defineTool<S extends ZodRawShape>(
 }
 
 const Id = z.string().min(1);
+/** A "n/d" string whose numbers are within the limit; a string that is not a fraction is left to `sharesFromTool` to refuse. */
+const withinTerms = (v: string) => (v.match(/\d+/g) ?? []).every((n) => Number(n) <= MAX_FRACTION_TERM);
 const Day = z.string().describe("YYYY-MM-DD");
-const Cents = z.number().int().describe("Integer cents.");
+const Cents = z.number().int().min(1).max(MAX_AMOUNT_CENTS).describe("Integer cents, at least 1.");
 const ShareSchema = z.union([
-  z.object({ party_id: Id, fraction: z.string().describe('"1/3"') }),
+  z.object({ party_id: Id, fraction: z.string().refine(withinTerms, `Each side of the fraction is at most ${MAX_FRACTION_TERM}.`).describe('"1/3"') }),
   z.object({ party_id: Id, amount_cents: Cents }),
 ]);
 const SharesField = z.array(ShareSchema).describe("The Shares of the Parties that do not pay: the Category defaults are used when omitted.");
@@ -141,7 +144,7 @@ export function registerTools(server: McpServer, { hdb, household, you }: ToolDe
       date_to: Day.optional(),
       include_deleted: z.boolean().optional(),
       cursor: z.string().optional(),
-      limit: z.number().int().min(1).max(200).optional(),
+      limit: z.number().int().min(1).max(MAX_PAGE).optional(),
     },
     readOnly: true,
   }, (a) => {

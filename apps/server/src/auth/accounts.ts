@@ -264,6 +264,8 @@ export function createAccounts({ store, config, now }: AccountsDeps) {
     },
 
     household: (householdId: string) => store.household(householdId),
+    displayPreferences: (personId: string) => store.displayPreferences(personId),
+    setDisplayPreferences: (personId: string, patch: Parameters<AuthDb["setDisplayPreferences"]>[1]) => store.setDisplayPreferences(personId, patch),
   };
 }
 export type Accounts = ReturnType<typeof createAccounts>;

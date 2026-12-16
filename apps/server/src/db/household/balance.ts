@@ -1,16 +1,18 @@
-import { deriveBalances, type BalanceEntry } from "@hl/shared";
+import { deriveBalances, MAX_PAGE, type BalanceEntry } from "@hl/shared";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import * as t from "../schema";
+import { LedgerError } from "../../errors";
 import { inTransaction, requireLiveEntryRow, type Ctx } from "./context";
-import type { LedgerBalance } from "./types";
+import type { BalanceOptions, LedgerBalance } from "./types";
 
 /**
  * The Household's Balance (confirmed, non-deleted Entries only), plus how many Drafts and open Flags await a Person.
  * `assumeConfirmed` shows the Balance as if those Drafts were confirmed (nothing is written); draftCount stays real.
  */
-export function getBalance(ctx: Ctx, opts: { assumeConfirmed?: string[] } = {}): LedgerBalance {
+export function getBalance(ctx: Ctx, opts: BalanceOptions = {}): LedgerBalance {
   return inTransaction(ctx, (tx) => {
     const assumed = opts.assumeConfirmed ?? [];
+    if (assumed.length > MAX_PAGE) throw new LedgerError("invalid_input", `assumeConfirmed names at most ${MAX_PAGE} Drafts.`);
     for (const id of assumed) requireLiveEntryRow(tx, ctx, id);
     const counts = or(eq(t.entry.status, "confirmed"), assumed.length ? inArray(t.entry.id, assumed) : undefined);
     const confirmed = tx.select().from(t.entry)

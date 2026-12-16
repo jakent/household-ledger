@@ -42,6 +42,8 @@ export async function mcpWorld() {
   const averyId = (await (await avery.get("/api/me")).json()).person.id as string;
   const caseyId = (await (await casey.browser.get("/api/me")).json()).person.id as string;
   const ui = householdDb(t.db, t.household.householdId, { channel: "ui", personId: averyId });
+  /** Avery's agent: the only channel that may give an Entry a Source (a YNAB transaction id). */
+  const agent = householdDb(t.db, t.household.householdId, { channel: "mcp", personId: averyId, agentName: "Claude phone" });
   const utilities = ui.createCategory({ name: "Utilities", shares: { [t.riverside]: half, [t.hilltop]: half } });
   const tokenFor = async (b: Browser, name: string) => (await (await b.post("/api/account/agent-tokens", { name })).json()) as { id: string; token: string };
   const averyToken = await tokenFor(avery, "Claude phone");
@@ -55,7 +57,7 @@ export async function mcpWorld() {
   const asAvery = await connect(t.app, averyToken.token);
   const asCasey = await connect(t.app, caseyToken.token);
   const asDrew = await connect(t.app, drewToken.token);
-  return { t, avery, averyId, caseyId, drewId, otherHouseholdId, ui, utilities, averyToken, caseyToken, drewToken, asAvery, asCasey, asDrew };
+  return { t, avery, averyId, caseyId, drewId, otherHouseholdId, ui, agent, utilities, averyToken, caseyToken, drewToken, asAvery, asCasey, asDrew };
 }
 export type McpWorld = Awaited<ReturnType<typeof mcpWorld>>;
 

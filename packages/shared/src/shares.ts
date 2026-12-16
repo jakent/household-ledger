@@ -1,4 +1,5 @@
 /** Share rules and rounding (docs/spec/ledger.md, "Shares and rounding"). */
+import { MAX_AMOUNT_CENTS, MAX_FRACTION_TERM } from "./limits";
 
 export type ShareRule =
   | { rule: "fraction"; numerator: number; denominator: number }
@@ -26,10 +27,11 @@ export interface ResolveSharesInput {
   rules: Readonly<Record<string, ShareRule | undefined>>;
 }
 
-function isValidShareRule(rule: ShareRule): boolean {
-  if (rule.rule === "amount") return Number.isSafeInteger(rule.amountCents) && rule.amountCents >= 0;
+/** A rule that can be stored and resolved: whole numbers within the limits, a fraction of at most the whole. */
+export function isValidShareRule(rule: ShareRule): boolean {
+  if (rule.rule === "amount") return Number.isSafeInteger(rule.amountCents) && rule.amountCents >= 0 && rule.amountCents <= MAX_AMOUNT_CENTS;
   const { numerator: n, denominator: d } = rule;
-  return Number.isSafeInteger(n) && Number.isSafeInteger(d) && d > 0 && n >= 0 && n <= d;
+  return Number.isSafeInteger(n) && Number.isSafeInteger(d) && d > 0 && n >= 0 && n <= d && d <= MAX_FRACTION_TERM;
 }
 
 /**
@@ -39,7 +41,7 @@ function isValidShareRule(rule: ShareRule): boolean {
 export function resolveShares(input: ResolveSharesInput): ResolveSharesResult {
   const { amountCents, payerPartyId, partyIds, rules } = input;
   const fail = (error: ShareError): ResolveSharesResult => ({ ok: false, error });
-  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return fail({ code: "invalid_amount" });
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > MAX_AMOUNT_CENTS) return fail({ code: "invalid_amount" });
   const seen = new Set<string>();
   for (const partyId of partyIds) {
     if (seen.has(partyId)) return fail({ code: "duplicate_party", partyId });

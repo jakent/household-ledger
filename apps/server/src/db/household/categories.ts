@@ -1,21 +1,16 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
-import type { ShareRule } from "@hl/shared";
+import { isValidShareRule } from "@hl/shared";
 import { LedgerError } from "../../errors";
 import { ruleToColumns } from "../rules";
 import * as t from "../schema";
 import { householdPartyIds, inTransaction, requireCategory, requireParty, type Ctx, type Tx } from "./context";
 import { recordHistory } from "./history";
 import { categoryRules, sameRules } from "./shares";
-import type { CategoryView, SharesInput } from "./types";
+import type { CategoryListOptions, CategoryPatch, CategoryView, NewCategory, SharesInput } from "./types";
 
 function view(tx: Tx, row: typeof t.category.$inferSelect): CategoryView {
   return { id: row.id, name: row.name, archivedAt: row.archivedAt, shares: categoryRules(tx, row.id) };
 }
-
-const validRule = (r: ShareRule) =>
-  r.rule === "amount"
-    ? Number.isSafeInteger(r.amountCents) && r.amountCents >= 0
-    : Number.isSafeInteger(r.numerator) && Number.isSafeInteger(r.denominator) && r.denominator > 0 && r.numerator >= 0 && r.numerator <= r.denominator;
 
 /** One rule for every Party of the Household, and no others. */
 function checkShares(tx: Tx, ctx: Ctx, shares: SharesInput) {
@@ -25,7 +20,7 @@ function checkShares(tx: Tx, ctx: Ctx, shares: SharesInput) {
   if (given.length !== parties.length || given.some((id, i) => id !== parties[i])) {
     throw new LedgerError("invalid_shares", "A Category's default Shares need exactly one rule for each Party of the Household.");
   }
-  if (!Object.values(shares).every(validRule)) throw new LedgerError("invalid_shares", "A default Share rule is not valid.");
+  if (!Object.values(shares).every(isValidShareRule)) throw new LedgerError("invalid_shares", "A default Share rule is not valid.");
 }
 
 function checkName(name: string) {
@@ -38,13 +33,13 @@ function writeShares(tx: Tx, categoryId: string, shares: SharesInput) {
 }
 
 export const categories = {
-  list: (ctx: Ctx, opts: { includeArchived?: boolean } = {}): CategoryView[] =>
+  list: (ctx: Ctx, opts: CategoryListOptions = {}): CategoryView[] =>
     inTransaction(ctx, (tx) =>
       tx.select().from(t.category)
         .where(and(eq(t.category.householdId, ctx.householdId), opts.includeArchived ? undefined : isNull(t.category.archivedAt)))
         .orderBy(asc(t.category.name), asc(t.category.id)).all().map((r) => view(tx, r))),
 
-  create: (ctx: Ctx, input: { name: string; shares: SharesInput }): CategoryView =>
+  create: (ctx: Ctx, input: NewCategory): CategoryView =>
     inTransaction(ctx, (tx) => {
       checkName(input.name);
       checkShares(tx, ctx, input.shares);
@@ -57,7 +52,7 @@ export const categories = {
     }),
 
   /** Changing defaults never touches an existing Expense: its Shares were resolved when it was written. An edit that changes nothing writes nothing. */
-  edit: (ctx: Ctx, id: string, patch: { name?: string; shares?: SharesInput }): CategoryView =>
+  edit: (ctx: Ctx, id: string, patch: CategoryPatch): CategoryView =>
     inTransaction(ctx, (tx) => {
       const row = requireCategory(tx, ctx, id);
       const before = view(tx, row);

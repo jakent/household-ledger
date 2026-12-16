@@ -47,7 +47,7 @@ describe("get_balance", () => {
 describe("get_entry", () => {
   it("returns the Entry with Shares, Source, Notes, Flags and History", async () => {
     const w = await mcpWorld();
-    const e = w.ui.createExpense({ date: "2026-12-01", amountCents: 20000, description: "Water", payerPartyId: w.t.riverside, categoryId: w.utilities.id, ynabTransactionId: "y1" });
+    const e = w.ui.confirmEntry(w.agent.createExpense({ date: "2026-12-01", amountCents: 20000, description: "Water", payerPartyId: w.t.riverside, categoryId: w.utilities.id, ynabTransactionId: "y1" }).id);
     const note = w.ui.addNote(e.id, "looks right");
     const got = await w.asAvery.call("get_entry", { entry_id: e.id });
     expect(got).toMatchObject({ id: e.id, status: "confirmed", amount_cents: 20000, description: "Water", ynab_transaction_id: "y1" });
@@ -84,7 +84,7 @@ describe("search_entries", () => {
 describe("check_ynab_transactions", () => {
   it("returns the live Entry holding each id, or null", async () => {
     const w = await mcpWorld();
-    const e = w.ui.createExpense({ date: "2026-12-01", amountCents: 1234, description: "Water", payerPartyId: w.t.riverside, categoryId: w.utilities.id, ynabTransactionId: "held" });
+    const e = w.ui.confirmEntry(w.agent.createExpense({ date: "2026-12-01", amountCents: 1234, description: "Water", payerPartyId: w.t.riverside, categoryId: w.utilities.id, ynabTransactionId: "held" }).id);
     const res = await w.asAvery.call("check_ynab_transactions", { ids: ["held", "free"] });
     expect(res.results).toEqual([
       { ynab_transaction_id: "held", entry: { id: e.id, kind: "expense", status: "confirmed", date: "2026-12-01", amount_cents: 1234, description: "Water" } },
