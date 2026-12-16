@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PUBLIC_ROUTES } from "../src/app";
-import { makeTestApp, privateRoutes, registeredRoutes, testEnv } from "./harness";
+import { makeTestApp, mcpRoutes, privateRoutes, registeredRoutes, testEnv } from "./harness";
 
 /** Calls a route with no session. Ids in the path become "x". */
 async function anonymous(route: string) {
@@ -18,6 +18,15 @@ describe("route coverage", () => {
 
   it.each(privateRoutes())("%s refuses an anonymous request", async (route) => {
     expect((await anonymous(route)).status).toBe(401);
+  });
+
+  it("has the /mcp route, and it refuses an anonymous request with a Bearer challenge", async () => {
+    expect(mcpRoutes()).toContain("POST /mcp");
+    for (const route of mcpRoutes()) {
+      const res = await anonymous(route);
+      expect(res.status, route).toBe(401);
+      expect(res.headers.get("www-authenticate"), route).toMatch(/^Bearer/);
+    }
   });
 
   it.each([...PUBLIC_ROUTES])("public route %s exists", (route) => {

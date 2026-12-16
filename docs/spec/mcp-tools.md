@@ -47,3 +47,22 @@ Warnings: Category default used; linked Schedule and Due date; a near-duplicate 
 A short playbook: call `get_household` first; check YNAB ids with `check_ynab_transactions` before drafting; always show the preview `text` to the Person; call `confirm` only after the Person says yes in chat; never retry a duplicate without asking the Person for a reason. The full YNAB playbook is [Agent playbook](https://github.com/jakent/household-ledger/issues/10), still open.
 
 The spec tells each Person to set `confirm` to "needs approval" in claude.ai's connector settings if they want to approve every confirm.
+
+## As built (M3)
+Code: `apps/server/src/mcp/` (`routes.ts` the `/mcp` route and its auth, `server.ts` the instructions and per-request server, `tools.ts` the tools as thin adapters over `HouseholdDb`, `previews.ts` gathers an Entry's preview inputs, `preview.ts` is the pure renderer, `convert.ts` and `errors.ts`). Departures and details:
+
+- **Transport**: stateless streamable HTTP, JSON responses, a new server per request. Bearer token only (`identity.authenticateAgent`); 401 with `WWW-Authenticate: Bearer` for a missing, bad, revoked or deactivated token. `GET` and `DELETE` are 405. A browser `Origin` other than the app's is 403. The body limit is 256 KB; a batch holds at most 50 items or ids.
+- **Names**: inputs and outputs are snake_case (`entry_id`, `amount_cents`). `edit_note` and `delete_note` take `note_id` (not an Entry id). `discard` and `confirm` return `results[]` with `entry_id`, `ok`, and either `entry` or `error`.
+- **Results** are one JSON text block. Errors are tool errors (`isError: true`) whose text is JSON `{code, message, details}`; anything that is not a refusal is `{code: "internal", message: "Something went wrong."}`. Malformed input is rejected by the SDK as a tool error with plain-text message.
+- **`get_balance`**: `pairs[]` of `{debtor_party_id, creditor_party_id, cents, text}` for every pair, with `your_party_id`, `draft_count` and `open_flag_count`; the agent reads direction from the ids and `text`.
+- **`get_entry`**: the Entry flat (the Source is `source_agent`, `source_chat`, `ynab_transaction_id`, `duplicate_reason`) with `shares`, `notes`, `flags`, `history`.
+- **`edit_draft`** also takes `schedule_id` (a Schedule, or `null` to unlink) with `due_date`. The field edit and the link are two service calls, so a refused link leaves the field edits made.
+- **Preview** (`preview.text`, `preview.warnings[]`, `preview.balance {now, after}`, `preview.entry`): the summary line, one line per non-paying Party's Share (`1/2` or `exact`, then `<Category> default` when the Shares equal the Category's defaults), a `Source:` line (agent, `"chat"`, `YNAB id`; left out when none), one `Balance:` line per other Party involved (`now → after confirm`; the amount alone when the direction is unchanged), then `⚠` lines: Shares from the Category default, linked Schedule with Due date, and each near-duplicate. A confirmed Entry is "Entry", not "Draft", and has no Balance line. Warning codes: `category_default_used`, `linked_schedule`, `possible_duplicate`.
+- **`draft_expenses`** returns `items[]` (`index`, `ok`, `entry_id` and `preview`, or `error`) and `balance {now, after}` where `after` assumes every Draft created by this call is confirmed. Each preview's own Balance line assumes only its Draft.
+- **Server `instructions`** carry the playbook above; the full YNAB playbook is still [#10](https://github.com/jakent/household-ledger/issues/10).
+
+## Spec questions
+- **Category default is detected by value.** A Draft stores only its Shares, not that they came from the Category, so the preview says "default" whenever every non-paying Share equals the Category's current default. A caller who typed the same Shares explicitly sees the same label. If it must be exact, the Entry needs a stored flag (a schema change).
+- **`edit_draft` with a Schedule link is not atomic** (above). Making it so needs `editEntry` to accept the link.
+- **Balance orientation**: the spec says "from the caller's Party's point of view"; the build gives neutral debtor/creditor pairs plus `your_party_id`. Say if the agent should get "you owe" and "owed to you" directly.
+- **Batch limits** (50 items, 256 KB) are the builder's choice.

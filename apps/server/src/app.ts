@@ -12,6 +12,7 @@ import { householdDb, type HouseholdDb } from "./db/household";
 import { LedgerError } from "./errors";
 import { accountRoutes } from "./http/account";
 import { toHttpError } from "./http/errors";
+import { mcpRoutes } from "./mcp/routes";
 
 const SESSION_COOKIE = "hl_session";
 const CHALLENGE_COOKIE = "hl_challenge";
@@ -81,6 +82,9 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
     db.$client.prepare("select 1").get();
     return c.json({ ok: true });
   });
+
+  // Agents: bearer tokens only, never the session cookie (docs/spec/mcp-tools.md).
+  app.route("/mcp", mcpRoutes({ db, config, identity, accounts, now }));
 
   const api = new Hono<Env>();
   api.use(
