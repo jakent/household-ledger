@@ -78,6 +78,7 @@ export function householdDb(db: Db, householdId: string, actor: Actor, opts: Hou
     unskipDueDate: (id: string, dueDate: string) => schedules.unskip(ctx, id, dueDate),
     deleteSchedule: (id: string) => schedules.delete(ctx, id),
     getSchedule: (id: string) => schedules.get(ctx, id),
+    scheduleDescription: (id: string) => schedules.description(ctx, id),
     listSchedules: () => schedules.list(ctx),
   };
 }

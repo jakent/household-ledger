@@ -1,3 +1,4 @@
+import { and, asc, eq, inArray, or } from "drizzle-orm";
 import * as t from "../schema";
 import type { Ctx, Tx } from "./context";
 import type { HistoryView } from "./types";
@@ -41,4 +42,18 @@ export function toHistoryView(r: typeof t.history.$inferSelect): HistoryView {
     after: r.afterJson === null ? null : JSON.parse(r.afterJson),
     reason: r.reason,
   };
+}
+
+/** History rows of one subject; an Entry's include those of its Notes. */
+export function historyOf(tx: Tx, ctx: Ctx, kind: "entry" | "category" | "schedule", id: string): HistoryView[] {
+  const noteIds = kind === "entry" ? tx.select({ id: t.note.id }).from(t.note).where(eq(t.note.entryId, id)).all().map((n) => n.id) : [];
+  return tx.select().from(t.history)
+    .where(and(
+      eq(t.history.householdId, ctx.householdId),
+      or(
+        and(eq(t.history.subjectKind, kind), eq(t.history.subjectId, id)),
+        noteIds.length ? and(eq(t.history.subjectKind, "note"), inArray(t.history.subjectId, noteIds)) : undefined,
+      ),
+    ))
+    .orderBy(asc(t.history.at), asc(t.history.id)).all().map(toHistoryView);
 }

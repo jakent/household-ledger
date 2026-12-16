@@ -1,7 +1,8 @@
+import { MAX_NOTE } from "@hl/shared";
 import { and, eq, isNull } from "drizzle-orm";
 import { LedgerError } from "../../errors";
 import * as t from "../schema";
-import { inTransaction, requireActorPerson, requireLiveEntryRow, requireNoteRow, type Ctx, type Tx } from "./context";
+import { inTransaction, assertText, requireActorPerson, requireLiveEntryRow, requireNoteRow, type Ctx, type Tx } from "./context";
 import { recordHistory } from "./history";
 import type { FlagView, NoteView } from "./types";
 import { loadEntryView, toFlagView, toNoteView } from "./views";
@@ -9,6 +10,7 @@ import { loadEntryView, toFlagView, toNoteView } from "./views";
 const noteSnapshot = (r: typeof t.note.$inferSelect) => ({ ...r });
 
 function nonEmpty(body: string): string {
+  assertText(body, MAX_NOTE, "A Note");
   if (!body.trim()) throw new LedgerError("invalid_input", "A Note cannot be empty.");
   return body.trim();
 }
@@ -84,6 +86,7 @@ export const flags = {
       const flag = tx.select().from(t.flag).where(and(eq(t.flag.entryId, entryId), isNull(t.flag.resolvedAt))).get();
       if (!flag) throw new LedgerError("not_found", `Entry ${entryId} has no open Flag.`);
       if (flag.raisedByPersonId === personId) throw new LedgerError("cannot_resolve_own_flag", "Another Person has to resolve a Flag you raised.");
+      assertText(opts.note, MAX_NOTE, "A Note");
       const before = loadEntryView(tx, ctx, entryId);
       const resolutionNoteId = opts.note?.trim() ? insertNote(tx, ctx, entryId, personId, opts.note.trim()).id : null;
       tx.update(t.flag).set({ resolvedByPersonId: personId, resolvedAt: ctx.now(), resolutionNoteId }).where(eq(t.flag.id, flag.id)).run();

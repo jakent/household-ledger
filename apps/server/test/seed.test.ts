@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { balanceView, deriveBalances, formatCents, type BalanceEntry } from "@hl/shared";
 import { openDb } from "../src/db/client";
 import * as t from "../src/db/schema";
+import { householdDb } from "../src/db/household";
 import { seedHousehold } from "../src/seed";
 
 /** Reads confirmed and draft Entries the way the ledger will, for Balance derivation. */
@@ -53,5 +54,18 @@ describe("seedHousehold", () => {
     expect(balances).toEqual([{ debtorPartyId: seeded.parties.riverside, creditorPartyId: seeded.parties.hilltop, cents: 939 }]);
     expect(formatCents(939)).toBe("$9.39");
     expect(balanceView(balances, seeded.parties.hilltop)).toEqual([{ otherPartyId: seeded.parties.riverside, direction: "owes_you", cents: 939 }]);
+  });
+
+  it("has one Schedule of each end kind (none, count, total) for the UI to show", () => {
+    const peek = householdDb(db, seeded.householdId, { personId: db.select().from(t.person).get()!.id, channel: "ui" });
+    const schedules = peek.listSchedules();
+    expect(schedules.map((s) => s.end.kind).sort()).toEqual(["count", "none", "total"]);
+    for (const s of schedules) {
+      expect(s.next).not.toBeNull();
+      expect(s.blockedReason).toBeNull();
+      expect(s.expenses).toEqual([]);
+    }
+    const total = schedules.find((s) => s.end.kind === "total")!;
+    expect(total.remaining).toMatchObject({ kind: "total" });
   });
 });

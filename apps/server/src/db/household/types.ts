@@ -1,6 +1,6 @@
 import type {
-  BalanceQuery, CategoryListQuery, CategoryPatch as CategoryPatchBody, EndCondition, EntryPatch as EntryPatchBody, EntrySearchQuery, NewCategory as NewCategoryBody,
-  NewExpense as NewExpenseBody, NewSettlement as NewSettlementBody, PairBalance, Posting, Remaining,
+  BalanceQuery, CategoryListQuery, CategoryPatch as CategoryPatchBody, EntryPatch as EntryPatchBody, EntrySearchQuery, NewCategory as NewCategoryBody,
+  NewExpense as NewExpenseBody, NewSchedule as NewScheduleBody, NewSettlement as NewSettlementBody, SchedulePatch as SchedulePatchBody,
 } from "@hl/shared";
 import type { z } from "zod";
 
@@ -54,68 +54,6 @@ export type DraftPatch = EntryPatch & {
   dueDate?: string;
 };
 
-export type { EndCondition };
-
-/** A Schedule as stored (and as History snapshots it): no derived values. */
-export interface ScheduleSnapshot {
-  id: string;
-  description: string;
-  amountCents: number;
-  payerPartyId: string;
-  categoryId: string;
-  dayOfMonth: number;
-  firstDueDate: string;
-  /** The earliest Due date the clock may post (docs/spec/schedules.md § post_from). */
-  postFrom: string;
-  end: EndCondition;
-  pausedAt: string | null;
-  /** Skipped Due dates, oldest first. */
-  skips: string[];
-  /** Rules for the non-paying Parties, by Party id. */
-  shares: SharesInput;
-  createdAt: string;
-  updatedAt: string;
-  deletedAt: string | null;
-}
-
-/** A Schedule with everything derived from it and its linked Expenses. */
-export interface ScheduleView extends ScheduleSnapshot {
-  /** Sum of the confirmed, non-deleted linked Expenses as they now stand. */
-  paidSoFarCents: number;
-  ended: boolean;
-  /** The next Due date to post and its amount; null when paused or Ended. */
-  next: Posting | null;
-  remaining: Remaining;
-  projectedLastDate: string | null;
-  /** Why the next posting cannot be written, if it cannot (its Shares no longer resolve for its amount); null when it can. */
-  blockedReason: "invalid_shares" | null;
-  /** Every live Expense linked to the Schedule, oldest first. */
-  expenses: EntrySummary[];
-}
-
-export interface NewSchedule {
-  description: string;
-  amountCents: number;
-  payerPartyId: string;
-  categoryId: string;
-  /** 1 to 28. */
-  dayOfMonth: number;
-  /** The first Due date: on `dayOfMonth`. A date in the past is caught up by the clock. */
-  firstDueDate: string;
-  /** Omit to use the Category's defaults. */
-  shares?: SharesInput;
-  end?: EndCondition;
-}
-
-/** `undefined` leaves a field alone. */
-export interface SchedulePatch {
-  description?: string;
-  amountCents?: number;
-  payerPartyId?: string;
-  categoryId?: string;
-  dayOfMonth?: number;
-  /** Replaces every rule. A payer change needs it. */
-  shares?: SharesInput;
-  /** `{ kind: "none" }` removes the end condition. */
-  end?: EndCondition;
-}
+export type NewSchedule = z.output<typeof NewScheduleBody>;
+export type SchedulePatch = z.output<typeof SchedulePatchBody>;
+export type { EndCondition, ScheduleDetail, ScheduleSnapshot, ScheduleView } from "@hl/shared";

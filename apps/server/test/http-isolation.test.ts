@@ -224,6 +224,75 @@ function ledgerCases(): Record<string, (w: World) => Promise<void>> {
       await notFound(await w.intruder.post(`/api/entries/${w.a.flaggedId}/flag/resolve`));
       expect((await aEntry(w, w.a.flaggedId)).openFlag).not.toBeNull();
     },
+    ...scheduleCases(),
+  };
+}
+
+const aSchedule = async (w: World) => (await (await w.a.browser.get(`/api/schedules/${w.a.scheduleId}`)).json()) as Record<string, any>;
+
+/** The intruder's own Schedule, to aim A's ids at in otherwise valid requests. */
+async function intruderSchedule(w: World) {
+  const own = await intruderOwn(w);
+  const body = (over: Record<string, unknown> = {}) => ({ description: "Own rent", amountCents: 70000, payerPartyId: own.elm, categoryId: own.category.id, dayOfMonth: 5, firstDueDate: "2027-01-05", ...over });
+  const schedule = await (await w.intruder.post("/api/schedules", body())).json();
+  const mine = async () => (await (await w.intruder.get(`/api/schedules/${schedule.id}`)).json()) as Record<string, any>;
+  return { ...own, body, schedule, mine };
+}
+
+function scheduleCases(): Record<string, (w: World) => Promise<void>> {
+  return {
+    "GET /api/schedules": async (w) => {
+      expect(await (await w.intruder.get("/api/schedules")).json()).toEqual([]);
+      const own = await intruderSchedule(w);
+      expect((await (await w.intruder.get("/api/schedules")).json()).map((s: { id: string }) => s.id)).toEqual([own.schedule.id]);
+    },
+    "POST /api/schedules": async (w) => {
+      const own = await intruderSchedule(w);
+      const create = (over: Record<string, unknown>) => w.intruder.post("/api/schedules", own.body(over));
+      expect((await create({})).status).toBe(201); // the control: only the foreign id differs below
+      await notFound(await create({ categoryId: w.a.categoryId }));
+      await notFound(await create({ payerPartyId: w.a.partyId }));
+      await notFound(await create({ shares: { [w.a.hilltopId]: { rule: "amount", amountCents: 100 } } }));
+      await notFound(await w.intruder.post("/api/schedules", { description: "Sneak", amountCents: 100, payerPartyId: w.a.partyId, categoryId: w.a.categoryId, dayOfMonth: 1, firstDueDate: "2027-01-01" }));
+      expect((await (await w.intruder.get("/api/schedules")).json()).length).toBe(2);
+      expect((await (await w.a.browser.get("/api/schedules")).json()).length).toBe(1);
+    },
+    "GET /api/schedules/:id": async (w) => notFound(await w.intruder.get(`/api/schedules/${w.a.scheduleId}`)),
+    "PATCH /api/schedules/:id": async (w) => {
+      await notFound(await w.intruder.patch(`/api/schedules/${w.a.scheduleId}`, { description: "Hijacked" }));
+      expect((await aSchedule(w)).description).toBe("Rent");
+      const own = await intruderSchedule(w);
+      const url = `/api/schedules/${own.schedule.id}`;
+      expect((await w.intruder.patch(url, { description: "Edited rent" })).status).toBe(200); // the control
+      for (const patch of [
+        { categoryId: w.a.categoryId },
+        { payerPartyId: w.a.partyId, shares: { [own.oak]: { rule: "fraction", numerator: 1, denominator: 2 } } },
+        { shares: { [w.a.hilltopId]: { rule: "amount", amountCents: 100 } } },
+      ]) await notFound(await w.intruder.patch(url, patch));
+      expect(await own.mine()).toMatchObject({ description: "Edited rent", categoryId: own.category.id, payerPartyId: own.elm });
+    },
+    "DELETE /api/schedules/:id": async (w) => {
+      await notFound(await w.intruder.delete(`/api/schedules/${w.a.scheduleId}`));
+      expect((await aSchedule(w)).deletedAt).toBeNull();
+    },
+    "POST /api/schedules/:id/pause": async (w) => {
+      await notFound(await w.intruder.post(`/api/schedules/${w.a.scheduleId}/pause`));
+      expect((await aSchedule(w)).pausedAt).toBeNull();
+    },
+    "POST /api/schedules/:id/resume": async (w) => {
+      await w.a.browser.post(`/api/schedules/${w.a.scheduleId}/pause`);
+      await notFound(await w.intruder.post(`/api/schedules/${w.a.scheduleId}/resume`));
+      expect((await aSchedule(w)).pausedAt).not.toBeNull();
+    },
+    "POST /api/schedules/:id/skip": async (w) => {
+      await notFound(await w.intruder.post(`/api/schedules/${w.a.scheduleId}/skip`, { dueDate: "2027-01-10" }));
+      expect((await aSchedule(w)).skips).toEqual([]);
+    },
+    "POST /api/schedules/:id/unskip": async (w) => {
+      await w.a.browser.post(`/api/schedules/${w.a.scheduleId}/skip`, { dueDate: "2027-01-10" });
+      await notFound(await w.intruder.post(`/api/schedules/${w.a.scheduleId}/unskip`, { dueDate: "2027-01-10" }));
+      expect((await aSchedule(w)).skips).toEqual(["2027-01-10"]);
+    },
   };
 }
 
