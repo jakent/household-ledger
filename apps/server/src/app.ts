@@ -85,8 +85,12 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
     await next();
   });
   api.use(async (c, next) => {
-    c.set("session", auth.resolveSession(getCookie(c, SESSION_COOKIE)));
+    const token = getCookie(c, SESSION_COOKIE);
+    const session = auth.resolveSession(token);
+    c.set("session", session);
     await next();
+    // The session slid forward; the cookie slides with it, unless the handler already replaced or cleared it.
+    if (session && token && !c.res.headers.getSetCookie().some((sc) => sc.startsWith(`${SESSION_COOKIE}=`))) startSession(c, { token, expiresAt: new Date(session.expiresAt) });
   });
 
   api.get("/auth/status", (c) => c.json(auth.status()));

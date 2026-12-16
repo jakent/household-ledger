@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gt, inArray, isNull, like } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { ulid } from "ulid";
 import type { Db } from "../client";
 import * as t from "../schema";
@@ -23,6 +23,9 @@ export const OPERATOR_LINK_TTL_MS = 60 * 60 * 1000;
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const SESSION_TTL_MS = 60 * 24 * 60 * 60 * 1000;
+
+/** A link counts only while the Person who made it is still active; operator links have no creator. */
+const creatorActive = sql`(${t.invite.createdByPersonId} IS NULL OR EXISTS (SELECT 1 FROM person WHERE person.id = ${t.invite.createdByPersonId} AND person.deactivated_at IS NULL))`;
 
 /**
  * Everything the auth module reads or writes in the auth tables (passkey,
@@ -94,7 +97,7 @@ export function authDb(db: Db, now: () => string) {
       return db
         .select()
         .from(t.invite)
-        .where(and(eq(t.invite.tokenHash, tokenHash), inArray(t.invite.kind, [...kinds]), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt), gt(t.invite.expiresAt, now())))
+        .where(and(eq(t.invite.tokenHash, tokenHash), inArray(t.invite.kind, [...kinds]), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt), gt(t.invite.expiresAt, now()), creatorActive))
         .get() ?? null;
     },
 
@@ -139,7 +142,7 @@ export function authDb(db: Db, now: () => string) {
         const claimed = tx
           .update(t.invite)
           .set({ usedAt: at })
-          .where(and(eq(t.invite.tokenHash, input.tokenHash), eq(t.invite.kind, "invite"), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt), gt(t.invite.expiresAt, at)))
+          .where(and(eq(t.invite.tokenHash, input.tokenHash), eq(t.invite.kind, "invite"), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt), gt(t.invite.expiresAt, at), creatorActive))
           .returning()
           .get();
         if (!claimed) return false;
@@ -156,7 +159,7 @@ export function authDb(db: Db, now: () => string) {
         const claimed = tx
           .update(t.invite)
           .set({ usedAt: at })
-          .where(and(eq(t.invite.tokenHash, input.tokenHash), inArray(t.invite.kind, [...RECOVERY_KINDS]), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt), gt(t.invite.expiresAt, at)))
+          .where(and(eq(t.invite.tokenHash, input.tokenHash), inArray(t.invite.kind, [...RECOVERY_KINDS]), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt), gt(t.invite.expiresAt, at), creatorActive))
           .returning()
           .get();
         if (!claimed?.personId) return null;
@@ -201,7 +204,7 @@ export function authDb(db: Db, now: () => string) {
         tx.delete(t.session).where(eq(t.session.personId, personId)).run();
         tx.delete(t.passkey).where(eq(t.passkey.personId, personId)).run();
         tx.update(t.agentToken).set({ revokedAt: at }).where(and(eq(t.agentToken.personId, personId), isNull(t.agentToken.revokedAt))).run();
-        tx.update(t.invite).set({ cancelledAt: at }).where(and(eq(t.invite.personId, personId), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt))).run();
+        tx.update(t.invite).set({ cancelledAt: at }).where(and(or(eq(t.invite.personId, personId), eq(t.invite.createdByPersonId, personId)), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt))).run();
       });
     },
 

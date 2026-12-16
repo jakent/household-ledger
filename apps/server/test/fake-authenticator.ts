@@ -45,6 +45,8 @@ export class FakeAuthenticator {
   private readonly privateKey: KeyObject;
   private readonly cose: Uint8Array;
   private counter = 0;
+  /** Set false to model an authenticator that answers without verifying the user (UV flag clear). */
+  userVerified = true;
   private userHandle = "";
 
   constructor(
@@ -67,12 +69,17 @@ export class FakeAuthenticator {
     );
   }
 
+  /** A cloned authenticator that has fallen behind: its next answer carries `counter + 1`. */
+  rewindCounterTo(counter: number) {
+    this.counter = counter;
+  }
+
   get id() {
     return b64url(this.credentialId);
   }
 
   private authData(attested: boolean) {
-    const flags = 0x01 | 0x04 | (attested ? 0x40 : 0); // UP | UV | AT
+    const flags = 0x01 | (this.userVerified ? 0x04 : 0) | (attested ? 0x40 : 0); // UP | UV | AT
     const count = Buffer.alloc(4);
     count.writeUInt32BE(++this.counter);
     const parts = [sha256(this.rpId), Buffer.from([flags]), count];

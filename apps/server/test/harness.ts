@@ -41,9 +41,10 @@ export class Browser {
     private origin = testEnv.ORIGIN,
   ) {}
 
-  async fetch(path: string, init: { method?: string; json?: unknown; origin?: string } = {}) {
+  async fetch(path: string, init: { method?: string; json?: unknown; origin?: string | null; headers?: Record<string, string> } = {}) {
     const headers = new Headers({ "user-agent": this.userAgent });
-    if (init.method && init.method !== "GET") headers.set("origin", init.origin ?? this.origin);
+    if (init.method && init.method !== "GET" && init.origin !== null) headers.set("origin", init.origin ?? this.origin);
+    for (const [k, v] of Object.entries(init.headers ?? {})) headers.set(k, v);
     if (init.json !== undefined) headers.set("content-type", "application/json");
     if (this.cookies.size) headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
     const res = await this.app.request(path, {
@@ -130,4 +131,18 @@ export async function secondHousehold(t: TestApp) {
   const res = await register(browser, newKey(), { intent: "recovery", token: new URL(link).searchParams.get("token") });
   if (res.status !== 200) throw new Error(`second household sign-in failed: ${res.status}`);
   return browser;
+}
+
+/** Marks a Person deactivated with one raw update, bypassing every other layer of deactivation (sessions, passkeys, tokens and links stay). */
+export function markDeactivated(t: TestApp, personId: string) {
+  t.db.$client.prepare("update person set deactivated_at = ? where id = ?").run(new Date(t.clock.now).toISOString(), personId);
+}
+
+/** The full operator deactivation. */
+export function deactivate(t: TestApp, personId: string) {
+  createAuth({ db: t.db, config: t.config, now: () => t.clock.now }).deactivate(personId);
+}
+
+export async function personId(browser: Browser): Promise<string> {
+  return (await (await browser.get("/api/me")).json()).person.id;
 }
