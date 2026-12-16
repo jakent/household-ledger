@@ -29,12 +29,14 @@ Rule columns, shared by `category_share`, `schedule_share` and `share`: `rule` (
 - Source: source_agent, source_chat, ynab_transaction_id, duplicate_reason, source_import (JSON of the raw Splitwise row)
 - created_by_person_id (null for Schedule and import), created_channel (`ui` | `mcp` | `schedule` | `import`), confirmed_by_person_id, confirmed_at, created_at, updated_at, deleted_at
 
+Checks: `amount_cents > 0`; an Expense has no `payee_party_id` or `settlement_method`; a Settlement has a `payee_party_id` different from its payer and no `category_id`, `schedule_id` or `due_date`.
+
 Indexes:
 - unique `(household_id, ynab_transaction_id)` where `deleted_at IS NULL AND duplicate_reason IS NULL AND ynab_transaction_id IS NOT NULL`
 - unique `(schedule_id, due_date)` where `deleted_at IS NULL AND due_date IS NOT NULL`
 - `(household_id, date)`
 
-**`share`**: (entry_id, party_id) PK, rule columns, owed_cents. One row per Party of the Household on every Expense, the payer included; the payer's row is the remainder. Settlements have no Share rows. A test (not a trigger) makes sure the rows add up to amount_cents.
+**`share`**: (entry_id, party_id) PK, rule columns, owed_cents. One row per Party of the Household on every Expense, the payer included; the payer's row is the remainder. Settlements have no Share rows. The payer's row has no rule of its own (it is the remainder), but the rule columns are required, so it stores the placeholder fraction `0/1`. A test (not a trigger) makes sure the rows add up to amount_cents.
 
 **`note`**: id, entry_id, author_person_id, channel, body, created_at, edited_at, deleted_at. A deleted Note keeps its row.
 
@@ -50,7 +52,7 @@ Indexes:
 
 ## History
 
-**`history`**: id, household_id, subject_kind (`entry` | `schedule` | `note` | `category`), subject_id, action (`create` | `edit` | `confirm` | `discard` | `delete` | `restore` | `link` | `unlink` | `flag` | `resolve` | `pause` | `resume` | `skip`), actor_person_id (nullable), channel, at, before_json, after_json (Shares included), reason (e.g. a duplicate override). Append-only: no update or delete.
+**`history`**: id, household_id, subject_kind (`entry` | `schedule` | `note` | `category`), subject_id, action (`create` | `edit` | `confirm` | `discard` | `delete` | `restore` | `link` | `unlink` | `flag` | `resolve` | `pause` | `resume` | `skip`), actor_person_id (nullable), channel, at, before_json, after_json (Shares included), reason (e.g. a duplicate override). Append-only: no update or delete (enforced by the M1 `HouseholdDb`, which is its only writer; M0 has no trigger).
 
 ## Auth
 
