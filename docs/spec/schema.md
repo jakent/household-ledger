@@ -48,7 +48,9 @@ Indexes:
 
 **`schedule_share`**: (schedule_id, party_id) PK, rule columns.
 
-**`schedule_skip`**: (schedule_id, due_date) PK.
+**`schedule_skip`**: (schedule_id, due_date) PK. Set only by a Person.
+
+**`schedule_posting`**: schedule_id, month (`YYYY-MM`), due_date, entry_id, posted_at; (schedule_id, month) PK. One row per month the clock posted, inserted in the same transaction as the Expense and kept whatever becomes of it, so a deleted posting is not posted again.
 
 ## History
 
