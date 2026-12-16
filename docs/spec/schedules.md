@@ -12,7 +12,7 @@ From [Schedule behaviour](https://github.com/jakent/household-ledger/issues/4) a
 - Uniqueness on (schedule_id, due_date) is what prevents a double post. A clash is treated as "already posted", not as an error.
 
 ## The clock
-In-process. It runs once at startup and then every 15 minutes, and posts every postable Due date for every Schedule, oldest first, one transaction per Expense. It needs no state of its own, so a crash, a restart or two instances are harmless. Its `now` is injectable for tests.
+In-process. It runs once at startup and then every 15 minutes, and posts every postable Due date for every Schedule, oldest first, one transaction per Expense. It needs no state of its own, so a crash, a restart or two instances are harmless. Its `now` is injectable for tests. "Today" is computed in the Household's time zone, which the clock reads from `household.time_zone`.
 
 ## Paid so far and Ended
 - Paid so far = sum of `amount_cents` of the confirmed, non-deleted Expenses linked to the Schedule, as they now stand.
@@ -27,6 +27,8 @@ In-process. It runs once at startup and then every 15 minutes, and posts every p
 
 ## Linking
 Any Expense can be linked to at most one Schedule (with or without a Due date) and unlinked. Linking and unlinking go into History.
+- A Due date given on create or link must be a real Due date of that Schedule: on its `day_of_month` and not before its `first_due_date` (`invalid_due_date` otherwise).
+- A Draft holding a (Schedule, Due date) blocks the clock for that date, like any live Entry: it shows in Needs a look, and once it is discarded the next clock run posts the date as usual. No extra state is needed.
 
 ## Who
 Any Person, in the UI only: create, edit, pause, resume, skip the next Due date, end. Agents read Schedules and can link a Draft at drafting time.
