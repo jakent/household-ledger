@@ -38,3 +38,24 @@ Every write to an Entry, Note, Schedule or Category appends a History row in the
 
 ## Search
 One query string; every word must match (case-insensitive `LIKE`) at least one of: description, Category name, a live Note body, `source_chat`, paying Party name, a Note author's name, amount (`142.37`, also `142`) and date (`2026-12`). Covers imported Entries. Filters: kind, status, open Flag, has Source agent, has Notes, Category, Schedule, date range, include deleted. Newest first, cursor paginated.
+
+## Services (M1)
+`HouseholdDb` (`apps/server/src/db/household/`) is built for one Household and one actor (`{ personId | null, channel, agentName? }`) and is the only module that queries ledger tables (`layers.test.ts`). HTTP routes and MCP tools are adapters over it. Every method runs in one transaction; History rows are written by one helper (`history.ts`) in that transaction and never updated or deleted.
+
+- **Errors**: services *throw* `LedgerError` (`apps/server/src/errors.ts`) with a stable `code`, a message and structured `details`; a refused write stores nothing. Batches (`draft_expenses`) catch per item. Beyond the codes in [mcp-tools.md § Errors](mcp-tools.md#errors): `invalid_input`, `entry_deleted`, `not_deleted`, `not_confirmed` (delete/restore/flag-like actions that need a confirmed Entry), `wrong_kind` (link a Settlement), `not_linked`, `schedule_due_taken` (another live Entry covers that (Schedule, Due date); names it), `payer_change_needs_shares`, `actor_required` (Notes, Flags and confirm need a Person), `category_archived`, `category_in_use`.
+- **Cross-Household ids** (Party, Person, Category, Schedule, Entry, Note, and Parties named in Shares) are `not_found`; so is constructing a `HouseholdDb` for an unknown Household or for an actor of another one.
+- **The actor** is `ui` (a Person), `mcp` (a Person and the agent's name) or `schedule`/`import` (no Person); `householdDb()` refuses any other shape with `invalid_input`.
+- **Paying Person**: `paid_by_person_id` must belong to the payer Party (`invalid_input`). Changing the payer clears it unless a new one is given.
+- **Inputs checked before they reach the database**: a blank `ynab_transaction_id` is none; an unknown settlement method is `invalid_input`.
+- **No-op edits**: an edit (Entry or Category) that changes nothing writes no History row and leaves `updated_at` alone. An Entry change and its History row share one timestamp.
+- **Agents** (`mcp` channel) edit, discard, link and unlink Drafts only; on a confirmed Entry every such call is `not_a_draft`. They may add Notes, raise and resolve Flags, and confirm.
+- **Soft delete**: a discarded Draft or deleted Entry keeps its row (`deleted_at`); only a confirmed one can be restored (`not_confirmed` otherwise), and a restore re-runs the YNAB and Due-date checks. A restore refused as a YNAB duplicate can be repeated with `duplicateReason` (recorded as History `reason`); a taken Due date cannot be overridden.
+- **Notes on a deleted Entry** cannot be edited or deleted (`entry_deleted`).
+- **Duplicate reason** is stored on the Entry and in History only when the YNAB id really was held; a reason given for a free id is dropped. Clearing the YNAB id clears the reason.
+- **History snapshots** are the Entry as read (Shares and open Flag included), Note rows, or a Category with its default Shares. Raising a Flag writes a `create` for its Note then `flag` on the Entry; resolving writes `resolve`. An Entry's History includes its Notes' rows. Archiving and unarchiving a Category are `archive` and `unarchive`.
+- **Deleted Notes** keep their row; views show `body: null`, History keeps the text.
+- **Category defaults** need one rule for every Party of the Household.
+- **Archived Categories** are hidden from the default list. `ui` and `mcp` cannot create an Expense in one or move an Expense to one (`category_archived`); existing Expenses and edits that leave the Category alone are unaffected, and `import` may still use one. A Category a live (non-deleted) Schedule uses cannot be archived (`category_in_use`). `unarchiveCategory` reverses it.
+- **Near-duplicate**: `findNearDuplicates({ amountCents, date, exceptEntryId })` returns live Entries of any status with the same amount within 3 days either side.
+- **Search** orders by date then id (newest first); the cursor is opaque. Amount matches the dollar text (`142.37` also matches `142`). `$` and `,` are dropped from words (`$1,234.50` matches), and case is folded for all of Unicode (`café` matches `CAFÉ NOIR`) by a `fold` function registered on the connection in `openDb`.
+- **Balance preview**: `getBalance({ assumeConfirmed: [entryIds] })` returns the Balance as if those live Entries were confirmed (nothing is written; `draftCount` stays real). Unknown, foreign or deleted ids are refused.

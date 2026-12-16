@@ -52,7 +52,7 @@ Indexes:
 
 ## History
 
-**`history`**: id, household_id, subject_kind (`entry` | `schedule` | `note` | `category`), subject_id, action (`create` | `edit` | `confirm` | `discard` | `delete` | `restore` | `link` | `unlink` | `flag` | `resolve` | `pause` | `resume` | `skip`), actor_person_id (nullable), channel, at, before_json, after_json (Shares included), reason (e.g. a duplicate override). Append-only: no update or delete (enforced in code by the M1 `HouseholdDb`, its only writer, and not by a trigger, because undoing an import deletes its History rows).
+**`history`**: id, household_id, subject_kind (`entry` | `schedule` | `note` | `category`), subject_id, action (`create` | `edit` | `confirm` | `discard` | `delete` | `restore` | `archive` | `unarchive` | `link` | `unlink` | `flag` | `resolve` | `pause` | `resume` | `skip`), actor_person_id (nullable), channel, at, before_json, after_json (Shares included), reason (e.g. a duplicate override). Append-only: no update or delete (enforced in code by the M1 `HouseholdDb`, its only writer, and not by a trigger, because undoing an import deletes its History rows).
 
 ## Auth
 

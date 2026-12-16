@@ -1,74 +1,45 @@
-import { resolveShares, type ShareRule } from "@hl/shared";
+import { type ShareRule } from "@hl/shared";
 import { existsSync, rmSync } from "node:fs";
-import { ulid } from "ulid";
+import { createHousehold } from "./db/bootstrap";
+import { householdDb } from "./db/household";
 import { openDb } from "./db/client";
-import { ruleToColumns } from "./db/rules";
 import type { Db } from "./db/client";
-import * as t from "./db/schema";
 
-const NOW = "2026-01-31T12:00:00.000Z";
+const NOW = Date.UTC(2026, 0, 31, 12, 0, 0);
 const half: ShareRule = { rule: "fraction", numerator: 1, denominator: 2 };
 
 /** Seeds a made-up Household: two Parties, three People, two Categories, a few Entries. Never real data. */
 export function seedHousehold(db: Db) {
-  const householdId = ulid();
-  const riverside = ulid();
-  const hilltop = ulid();
-  const partyIds = [riverside, hilltop];
-  const groceries = ulid();
-  const cleaning = ulid();
+  const created = createHousehold(db, {
+    name: "Seed Household",
+    timeZone: "America/New_York",
+    now: new Date(NOW).toISOString(),
+    parties: [
+      { name: "Riverside", people: ["Avery", "Blake"] },
+      { name: "Hilltop", people: ["Casey"] },
+    ],
+  });
+  const { householdId } = created;
+  const riverside = created.parties[0]!.id;
+  const hilltop = created.parties[1]!.id;
+  const person = (name: string) => created.people.find((p) => p.displayName === name)!.id;
 
-  db.insert(t.household).values({ id: householdId, name: "Seed Household", timeZone: "America/New_York", createdAt: NOW }).run();
-  db.insert(t.party).values([
-    { id: riverside, householdId, name: "Riverside" },
-    { id: hilltop, householdId, name: "Hilltop" },
-  ]).run();
-  const [avery, , casey] = [ulid(), ulid(), ulid()];
-  db.insert(t.person).values([
-    { id: avery, householdId, partyId: riverside, displayName: "Avery", createdAt: NOW },
-    { id: ulid(), householdId, partyId: riverside, displayName: "Blake", createdAt: NOW },
-    { id: casey, householdId, partyId: hilltop, displayName: "Casey", createdAt: NOW },
-  ]).run();
-  db.insert(t.category).values([
-    { id: groceries, householdId, name: "Groceries" },
-    { id: cleaning, householdId, name: "Cleaning" },
-  ]).run();
-  db.insert(t.categoryShare).values([
-    ...partyIds.map((partyId) => ({ categoryId: groceries, partyId, ...ruleToColumns(half) })),
-    { categoryId: cleaning, partyId: riverside, ...ruleToColumns(half) },
-    { categoryId: cleaning, partyId: hilltop, ...ruleToColumns({ rule: "amount", amountCents: 4000 }) },
-  ]).run();
+  let tick = 0;
+  const now = () => new Date(NOW + tick++ * 1000).toISOString();
+  const as = (name: string) => householdDb(db, householdId, { personId: person(name), channel: "ui" }, { now });
+  const asAgent = (name: string, agentName: string) => householdDb(db, householdId, { personId: person(name), channel: "mcp", agentName }, { now });
+  const avery = as("Avery");
+  const casey = as("Casey");
 
-  const expense = (o: { date: string; description: string; amountCents: number; payer: string; payerPerson: string; categoryId: string; rules: Record<string, ShareRule>; status?: "draft" | "confirmed" }) => {
-    const resolved = resolveShares({ amountCents: o.amountCents, payerPartyId: o.payer, partyIds, rules: o.rules });
-    if (!resolved.ok) throw new Error(`Seed Shares failed: ${resolved.error.code}`);
-    const id = ulid();
-    const confirmed = (o.status ?? "confirmed") === "confirmed";
-    db.insert(t.entry).values({
-      id, householdId, kind: "expense", status: o.status ?? "confirmed", payerPartyId: o.payer, paidByPersonId: o.payerPerson,
-      date: o.date, amountCents: o.amountCents, description: o.description, categoryId: o.categoryId,
-      createdByPersonId: o.payerPerson, createdChannel: confirmed ? "ui" : "mcp",
-      confirmedByPersonId: confirmed ? o.payerPerson : null, confirmedAt: confirmed ? NOW : null,
-      sourceAgent: confirmed ? null : "seed-agent", createdAt: NOW, updatedAt: NOW,
-    }).run();
-    db.insert(t.share).values(partyIds.map((partyId) => ({
-      entryId: id, partyId, owedCents: resolved.owedCents[partyId]!,
-      ...ruleToColumns(partyId === o.payer ? "remainder" : o.rules[partyId]!),
-    }))).run();
-    return id;
-  };
+  const groceries = avery.createCategory({ name: "Groceries", shares: { [riverside]: half, [hilltop]: half } });
+  const cleaning = avery.createCategory({ name: "Cleaning", shares: { [riverside]: half, [hilltop]: { rule: "amount", amountCents: 4000 } } });
 
-  expense({ date: "2026-01-04", description: "Groceries", amountCents: 8437, payer: riverside, payerPerson: avery, categoryId: groceries, rules: { [hilltop]: half } });
-  expense({ date: "2026-01-11", description: "Groceries", amountCents: 5210, payer: hilltop, payerPerson: casey, categoryId: groceries, rules: { [riverside]: half } });
-  expense({ date: "2026-01-15", description: "Cleaning service", amountCents: 12000, payer: riverside, payerPerson: avery, categoryId: cleaning, rules: { [hilltop]: { rule: "amount", amountCents: 4000 } } });
-  expense({ date: "2026-01-22", description: "Groceries", amountCents: 3105, payer: hilltop, payerPerson: casey, categoryId: groceries, rules: { [riverside]: half } });
-  expense({ date: "2026-01-29", description: "Groceries (draft from an agent)", amountCents: 2000, payer: riverside, payerPerson: avery, categoryId: groceries, rules: { [hilltop]: half }, status: "draft" });
-
-  db.insert(t.entry).values({
-    id: ulid(), householdId, kind: "settlement", status: "confirmed", payerPartyId: hilltop, payeePartyId: riverside,
-    date: "2026-01-30", amountCents: 5000, description: "Venmo", settlementMethod: "venmo",
-    createdByPersonId: casey, createdChannel: "ui", confirmedByPersonId: casey, confirmedAt: NOW, createdAt: NOW, updatedAt: NOW,
-  }).run();
+  avery.createExpense({ date: "2026-01-04", description: "Groceries", amountCents: 8437, payerPartyId: riverside, paidByPersonId: person("Avery"), categoryId: groceries.id });
+  casey.createExpense({ date: "2026-01-11", description: "Groceries", amountCents: 5210, payerPartyId: hilltop, paidByPersonId: person("Casey"), categoryId: groceries.id });
+  avery.createExpense({ date: "2026-01-15", description: "Cleaning service", amountCents: 12000, payerPartyId: riverside, paidByPersonId: person("Avery"), categoryId: cleaning.id });
+  casey.createExpense({ date: "2026-01-22", description: "Groceries", amountCents: 3105, payerPartyId: hilltop, paidByPersonId: person("Casey"), categoryId: groceries.id });
+  asAgent("Avery", "seed-agent").createExpense({ date: "2026-01-29", description: "Groceries (draft from an agent)", amountCents: 2000, payerPartyId: riverside, paidByPersonId: person("Avery"), categoryId: groceries.id });
+  casey.createSettlement({ date: "2026-01-30", description: "Venmo", amountCents: 5000, payerPartyId: hilltop, payeePartyId: riverside, method: "venmo" });
 
   return { householdId, parties: { riverside, hilltop } };
 }

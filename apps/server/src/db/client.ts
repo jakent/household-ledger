@@ -20,6 +20,8 @@ export function openDb(path: string, migrationsDir: string = MIGRATIONS_DIR): Db
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("busy_timeout = 5000");
   sqlite.pragma("synchronous = NORMAL");
+  // SQLite's lower() folds ASCII only; search needs `CAFÉ` to match `café`.
+  sqlite.function("fold", { deterministic: true }, (s) => (typeof s === "string" ? s.toLowerCase() : s));
   const db = drizzle(sqlite, { schema }) as Db;
   // Off while migrating: a migration that rebuilds a table would otherwise
   // cascade into its children. PRAGMA foreign_keys is ignored inside a transaction.
