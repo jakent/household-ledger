@@ -64,6 +64,7 @@ export class Browser {
   }
   get = (path: string) => this.fetch(path);
   post = (path: string, json: unknown = {}) => this.fetch(path, { method: "POST", json });
+  put = (path: string, json: unknown = {}) => this.fetch(path, { method: "PUT", json });
   patch = (path: string, json: unknown = {}) => this.fetch(path, { method: "PATCH", json });
   delete = (path: string) => this.fetch(path, { method: "DELETE" });
 }

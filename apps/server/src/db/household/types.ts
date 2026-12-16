@@ -1,13 +1,12 @@
-import type { EndCondition, PairBalance, Posting, Remaining, ShareRule } from "@hl/shared";
-import type { StoredRule } from "../rules";
+import type { EndCondition, PairBalance, Posting, Remaining } from "@hl/shared";
 
-export type Channel = (typeof CHANNELS)[number];
-export type EntryKind = "expense" | "settlement";
-export type EntryStatus = "draft" | "confirmed";
-export type SettlementMethod = (typeof SETTLEMENT_METHODS)[number];
-
-export const CHANNELS = ["ui", "mcp", "schedule", "import"] as const;
-export const SETTLEMENT_METHODS = ["venmo", "zelle", "cash", "other"] as const;
+// The shapes the API returns live in @hl/shared, so the web app sees what the services return.
+export { CHANNELS, SETTLEMENT_METHODS } from "@hl/shared";
+export type {
+  Channel, CategoryView, EntryDetail, EntryKind, EntryStatus, EntrySummary, EntryView, FlagView, HistoryView, LedgerBalance, NoteView,
+  SearchResult, SettlementMethod, ShareView, SharesInput, StoredRule,
+} from "@hl/shared";
+import type { Channel, EntryKind, EntryStatus, EntrySummary, EntryView, SettlementMethod, SharesInput } from "@hl/shared";
 
 /**
  * Who is writing. A Person writes through the UI; a Person's agent writes over
@@ -18,105 +17,6 @@ export type Actor =
   | { channel: "ui"; personId: string }
   | { channel: "mcp"; personId: string; agentName: string }
   | { channel: "schedule" | "import"; personId: null };
-
-/** Rules for the non-paying Parties, by Party id. The payer's rule, if given, is ignored. */
-export type SharesInput = Record<string, ShareRule>;
-
-export interface ShareView {
-  partyId: string;
-  rule: StoredRule;
-  owedCents: number;
-}
-
-export interface FlagView {
-  id: string;
-  entryId: string;
-  raisedByPersonId: string;
-  raisedAt: string;
-  noteId: string;
-  resolvedByPersonId: string | null;
-  resolvedAt: string | null;
-  resolutionNoteId: string | null;
-}
-
-export interface EntryView {
-  id: string;
-  kind: EntryKind;
-  status: EntryStatus;
-  payerPartyId: string;
-  paidByPersonId: string | null;
-  payeePartyId: string | null;
-  date: string;
-  amountCents: number;
-  description: string;
-  categoryId: string | null;
-  scheduleId: string | null;
-  dueDate: string | null;
-  settlementMethod: SettlementMethod | null;
-  sourceAgent: string | null;
-  sourceChat: string | null;
-  ynabTransactionId: string | null;
-  duplicateReason: string | null;
-  sourceImport: string | null;
-  createdByPersonId: string | null;
-  createdChannel: Channel;
-  confirmedByPersonId: string | null;
-  confirmedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-  deletedAt: string | null;
-  /** One row per Party for an Expense (the payer's is the remainder); none for a Settlement. */
-  shares: ShareView[];
-  openFlag: FlagView | null;
-}
-
-export interface EntrySummary {
-  id: string;
-  kind: EntryKind;
-  status: EntryStatus;
-  date: string;
-  amountCents: number;
-  description: string;
-}
-
-export interface NoteView {
-  id: string;
-  entryId: string;
-  authorPersonId: string;
-  channel: Channel;
-  /** null once deleted: the text lives on in History. */
-  body: string | null;
-  createdAt: string;
-  editedAt: string | null;
-  deletedAt: string | null;
-}
-
-export interface HistoryView {
-  id: string;
-  subjectKind: "entry" | "schedule" | "note" | "category";
-  subjectId: string;
-  action: string;
-  actorPersonId: string | null;
-  channel: Channel;
-  at: string;
-  before: unknown;
-  after: unknown;
-  reason: string | null;
-}
-
-export interface EntryDetail extends EntryView {
-  notes: NoteView[];
-  flags: FlagView[];
-  history: HistoryView[];
-}
-
-export interface CategoryView {
-  id: string;
-  name: string;
-  archivedAt: string | null;
-  /** Default rule for each Party (the payer's is ignored when an Expense is written). */
-  shares: SharesInput;
-}
 
 export interface NewExpense {
   date: string;
@@ -181,17 +81,6 @@ export interface SearchQuery {
   cursor?: string;
   /** Default 50, at most 200. */
   limit?: number;
-}
-
-export interface SearchResult {
-  entries: EntryView[];
-  nextCursor: string | null;
-}
-
-export interface LedgerBalance {
-  pairs: PairBalance[];
-  draftCount: number;
-  openFlagCount: number;
 }
 
 export type { EndCondition };

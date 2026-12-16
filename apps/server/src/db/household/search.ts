@@ -2,7 +2,7 @@ import { and, desc, eq, gte, isNull, lte, or, sql, type SQL } from "drizzle-orm"
 import { LedgerError } from "../../errors";
 import * as t from "../schema";
 import { inTransaction, type Ctx } from "./context";
-import type { SearchQuery, SearchResult } from "./types";
+import type { EntryView, SearchQuery, SearchResult } from "./types";
 import { entryView } from "./views";
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -36,6 +36,14 @@ function decodeCursor(cursor: string): [string, string] {
 
 const exists = (table: string, col: string, extra = "") =>
   sql.raw(`EXISTS (SELECT 1 FROM ${table} WHERE ${table}.${col} = "entry"."id"${extra})`);
+
+/** Drafts and open-Flag Entries, newest first (at most 200 of each). */
+export function needsALook(ctx: Ctx): { drafts: EntryView[]; flagged: EntryView[] } {
+  return {
+    drafts: search(ctx, { status: "draft", limit: 200 }).entries,
+    flagged: search(ctx, { hasOpenFlag: true, limit: 200 }).entries,
+  };
+}
 
 /** Newest first (date, then id), cursor paginated; deleted Entries only on request. */
 export function search(ctx: Ctx, q: SearchQuery): SearchResult {

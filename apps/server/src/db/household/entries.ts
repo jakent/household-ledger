@@ -16,6 +16,8 @@ import {
 import { trackEnded } from "./schedules";
 import { loadEntryView, toFlagView, toNoteView, toSummary } from "./views";
 
+export type ConfirmResult = { id: string; entry: EntryView } | { id: string; error: { code: string; message: string; details: Record<string, unknown> } };
+
 type Action = (typeof t.history.$inferInsert)["action"];
 
 /** A blank YNAB id is no id. */
@@ -336,6 +338,16 @@ export const entries = {
       return changeEntry(tx, ctx, id, "confirm", (at) => {
         tx.update(t.entry).set({ status: "confirmed", confirmedByPersonId: personId, confirmedAt: at, updatedAt: at }).where(eq(t.entry.id, id)).run();
       });
+    }),
+
+  confirmEntries: (ctx: Ctx, ids: string[]): ConfirmResult[] =>
+    ids.map((id): ConfirmResult => {
+      try {
+        return { id, entry: entries.confirmEntry(ctx, id) };
+      } catch (e) {
+        if (e instanceof LedgerError) return { id, error: { code: e.code, message: e.message, details: e.details } };
+        throw e;
+      }
     }),
 
   /** Drafts only; a soft delete that frees the Draft's YNAB id. */

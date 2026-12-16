@@ -8,6 +8,7 @@ What to build. Every section links to the decision ticket behind it on the [map]
 | [ledger.md](ledger.md) | Entry rules: Shares, rounding, Drafts, Notes, Flags, History, Balance, search |
 | [schedules.md](schedules.md) | Schedule posting, the clock, pause/skip/end |
 | [auth.md](auth.md) | Passkeys, sessions, Invites, recovery, agent tokens |
+| [api.md](api.md) | The JSON API under `/api`: one line per route |
 | [mcp-tools.md](mcp-tools.md) | The MCP tool surface and Draft → confirm |
 | [ui.md](ui.md) | Mobile-first web UI |
 | [import.md](import.md) | Splitwise CSV import and cutover |

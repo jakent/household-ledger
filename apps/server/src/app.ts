@@ -175,6 +175,7 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
   if (config.webDist) {
     const root = resolve(config.webDist);
     const indexHtml = readFileSync(join(root, "index.html"), "utf8");
+    // NOTE: this refuses every dot-segment, so `/.well-known/*` (OAuth metadata, M3+) must be explicitly allowed here when OAuth arrives.
     // Never serve a dotfile (.env, .git/…), however its name is escaped; and never answer one with the index.html fallback.
     app.use("*", async (c, next) => {
       let path: string;

@@ -127,7 +127,8 @@ describe("GET /api/entries (search)", () => {
     expect(await ids("status=draft")).toEqual([d.id]);
     expect(await ids("hasOpenFlag=true")).toEqual([market.id]);
     expect(await ids("hasSourceAgent=true")).toEqual([d.id]);
-    expect(await ids("hasNotes=true")).toEqual([pizza.id]);
+    expect(await ids("hasNotes=true")).toEqual([market.id, pizza.id].sort()); // a Flag's Note is a Note
+    expect(await ids("hasNotes=false")).toEqual([settlement.id, d.id].sort());
     expect(await ids("dateFrom=2026-12-01&dateTo=2026-12-05&kind=expense")).toEqual([pizza.id, d.id].sort());
     expect(await ids(`categoryId=${(await expense()).categoryId}&dateTo=2026-11-30`)).toEqual([market.id]);
   });

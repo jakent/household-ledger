@@ -23,7 +23,12 @@ export async function ledgerWorld() {
     const hdb = householdDb(t.db, t.household.householdId, { personId: averyId, channel: "mcp", agentName: "Claude" });
     return hdb.createExpense({ date: "2026-12-02", amountCents: 5000, description: "From agent", payerPartyId: t.riverside, categoryId: groceries.id, ...over });
   };
-  return { t, avery, casey, averyId, caseyId, groceries, expense, draft };
+  /** A Schedule, made straight through the service: its routes are not part of this API yet. */
+  const schedule = () =>
+    householdDb(t.db, t.household.householdId, { personId: averyId, channel: "ui" }).createSchedule({
+      description: "Rent", amountCents: 100000, payerPartyId: t.riverside, categoryId: groceries.id, dayOfMonth: 10, firstDueDate: "2027-01-10",
+    });
+  return { t, avery, casey, averyId, caseyId, groceries, expense, draft, schedule };
 }
 export type LedgerWorld = Awaited<ReturnType<typeof ledgerWorld>>;
 export type { TestApp };

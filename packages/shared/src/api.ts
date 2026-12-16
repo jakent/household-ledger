@@ -18,7 +18,7 @@ export const ShareRuleInput = z.discriminatedUnion("rule", [
   z.strictObject({ rule: z.literal("amount"), amountCents: cents }),
 ]);
 /** A rule for each non-paying Party, by Party id. */
-export const SharesInput = z.record(id, ShareRuleInput);
+export const SharesBody = z.record(id, ShareRuleInput);
 
 export const DisplayPreferencesPatch = z.strictObject({
   textSize: z.number().int().min(0).max(3).optional(),
@@ -29,8 +29,8 @@ export type DisplayPreferences = { textSize: number; bold: boolean; highContrast
 
 // Categories
 const categoryName = z.string().trim().min(1).max(60);
-export const NewCategory = z.strictObject({ name: categoryName, shares: SharesInput });
-export const CategoryPatch = z.strictObject({ name: categoryName.optional(), shares: SharesInput.optional() });
+export const NewCategory = z.strictObject({ name: categoryName, shares: SharesBody });
+export const CategoryPatch = z.strictObject({ name: categoryName.optional(), shares: SharesBody.optional() });
 export const CategoryListQuery = z.strictObject({ includeArchived: z.enum(["true", "false"]).transform((v) => v === "true").optional() });
 
 // Entries
@@ -44,7 +44,7 @@ export const NewExpense = z.strictObject({
   paidByPersonId: id.optional(),
   categoryId: id.optional(),
   /** Omit to use the Category's default Shares. */
-  shares: SharesInput.optional(),
+  shares: SharesBody.optional(),
   scheduleId: id.optional(),
   dueDate: date.optional(),
   sourceChat: text.optional(),
@@ -81,4 +81,37 @@ export const EntrySearchQuery = z.strictObject({
   includeDeleted: flag.optional(),
   cursor: text.optional(),
   limit: z.coerce.number().int().optional(),
+});
+
+/** `null` clears an optional field; an absent one is left alone. */
+export const EntryPatch = z.strictObject({
+  date: date.optional(),
+  amountCents: cents.optional(),
+  description: text.optional(),
+  payerPartyId: id.optional(),
+  paidByPersonId: id.nullable().optional(),
+  categoryId: id.nullable().optional(),
+  /** Expense: replaces every Share. */
+  shares: SharesBody.optional(),
+  /** Expense: after a payer change, take the Shares from the Category's defaults. */
+  reapplyCategoryDefaults: z.boolean().optional(),
+  payeePartyId: id.optional(),
+  settlementMethod: z.enum(SETTLEMENT_METHODS).nullable().optional(),
+  sourceChat: text.nullable().optional(),
+  ynabTransactionId: text.nullable().optional(),
+  duplicateReason: text.optional(),
+});
+export const ConfirmEntries = z.strictObject({ ids: z.array(id).min(1).max(200) });
+export const RestoreEntry = z.strictObject({ duplicateReason: text.optional() });
+export const LinkSchedule = z.strictObject({ scheduleId: id, dueDate: date.optional() });
+
+// Notes and Flags
+export const NoteBody = z.strictObject({ body: text });
+export const RaiseFlag = z.strictObject({ note: text });
+export const ResolveFlag = z.strictObject({ note: text.optional() });
+
+// Balance
+export const BalanceQuery = z.strictObject({
+  /** Ids of Drafts to count as confirmed, comma separated: a preview, nothing is written. */
+  assumeConfirmed: text.transform((v) => v.split(",").filter(Boolean)).optional(),
 });

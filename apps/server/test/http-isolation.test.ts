@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createAuth } from "../src/auth";
+import { householdDb } from "../src/db/household";
 import { Browser, firstPerson, invitedPerson, makeTestApp, privateRoutes, secondHousehold, type TestApp } from "./harness";
 
 /**
@@ -13,7 +14,7 @@ import { Browser, firstPerson, invitedPerson, makeTestApp, privateRoutes, second
 interface World {
   t: TestApp;
   /** Household A, which the intruder targets. */
-  a: { browser: Browser; personId: string; partyId: string; deviceId: string; passkeyId: string; agentTokenId: string; inviteId: string; inviteToken: string; recoveryLinkId: string };
+  a: { browser: Browser; personId: string; partyId: string; deviceId: string; passkeyId: string; agentTokenId: string; inviteId: string; inviteToken: string; recoveryLinkId: string; entryId: string; draftId: string; flaggedId: string; deletedId: string; categoryId: string; noteId: string; scheduleId: string; hilltopId: string };
   /** A Person of Household B, signed in. */
   intruder: Browser;
 }
@@ -29,8 +30,20 @@ async function world(): Promise<World> {
   const invite = await (await browser.post("/api/account/invites", { partyId: t.riverside, displayName: "Pending" })).json();
   const caseyId = (await (await casey.browser.get("/api/me")).json()).person.id;
   const recovery = await (await browser.post("/api/account/recovery-links", { personId: caseyId })).json();
+  const half = { rule: "fraction", numerator: 1, denominator: 2 };
+  const category = await (await browser.post("/api/categories", { name: "Groceries", shares: { [t.riverside]: half, [t.hilltop]: half } })).json();
+  const expense = async () => (await (await browser.post("/api/entries", { kind: "expense", date: "2026-12-01", amountCents: 8437, description: "Market", payerPartyId: t.riverside, categoryId: category.id })).json()).id as string;
+  const entryId = await expense();
+  const note = await (await browser.post(`/api/entries/${entryId}/notes`, { body: "private note" })).json();
+  const flaggedId = await expense();
+  await browser.post(`/api/entries/${flaggedId}/flag`, { note: "private flag" });
+  const deletedId = await expense();
+  await browser.delete(`/api/entries/${deletedId}`);
+  const hdb = householdDb(t.db, t.household.householdId, { personId: me.person.id, channel: "mcp", agentName: "Claude" });
+  const draftId = hdb.createExpense({ date: "2026-12-02", amountCents: 5000, payerPartyId: t.riverside, categoryId: category.id }).id;
+  const scheduleId = householdDb(t.db, t.household.householdId, { personId: me.person.id, channel: "ui" }).createSchedule({ description: "Rent", amountCents: 100000, payerPartyId: t.riverside, categoryId: category.id, dayOfMonth: 10, firstDueDate: "2027-01-10" }).id;
   const intruder = await secondHousehold(t);
-  return { t, a: { browser, personId: me.person.id, partyId: t.riverside, deviceId: device.id, passkeyId: passkey.id, agentTokenId: token.id, inviteId: invite.id, inviteToken: invite.token, recoveryLinkId: recovery.id }, intruder };
+  return { t, a: { entryId, draftId, flaggedId, deletedId, categoryId: category.id, noteId: note.id, scheduleId, hilltopId: t.hilltop, browser, personId: me.person.id, partyId: t.riverside, deviceId: device.id, passkeyId: passkey.id, agentTokenId: token.id, inviteId: invite.id, inviteToken: invite.token, recoveryLinkId: recovery.id }, intruder };
 }
 
 const notFound = async (res: Response) => expect(res.status).toBe(404);
@@ -38,6 +51,121 @@ const stillWorks = async (w: World) => {
   expect((await w.a.browser.get("/api/me")).status).toBe(200);
   expect(await (await w.a.browser.get("/api/account/passkeys")).json()).toHaveLength(1);
 };
+
+/** Nothing of A's ledger shows in what the intruder reads, and A's data is unchanged after the intruder's writes. */
+const leaks = (body: unknown) => expect(JSON.stringify(body)).not.toMatch(/Market|private|Groceries|Riverside|Hilltop|Avery|Casey|Rent/);
+const aEntry = async (w: World, id = w.a.entryId) => (await (await w.a.browser.get(`/api/entries/${id}`)).json()) as Record<string, any>;
+
+function ledgerCases(): Record<string, (w: World) => Promise<void>> {
+  return {
+    "GET /api/household": async (w) => leaks(await (await w.intruder.get("/api/household")).json()),
+    "GET /api/me/preferences": async (w) => {
+      await w.a.browser.patch("/api/me/preferences", { textSize: 3 });
+      expect((await (await w.intruder.get("/api/me/preferences")).json()).textSize).toBe(0);
+    },
+    "PATCH /api/me/preferences": async (w) => {
+      await w.intruder.patch("/api/me/preferences", { textSize: 2, bold: true });
+      expect(await (await w.a.browser.get("/api/me/preferences")).json()).toEqual({ textSize: 0, bold: false, highContrast: false });
+    },
+    "GET /api/categories": async (w) => leaks(await (await w.intruder.get("/api/categories?includeArchived=true")).json()),
+    "POST /api/categories": async (w) => {
+      const half = { rule: "fraction", numerator: 1, denominator: 2 };
+      await notFound(await w.intruder.post("/api/categories", { name: "Sneak", shares: { [w.a.partyId]: half, [w.a.hilltopId]: half } }));
+      expect((await (await w.a.browser.get("/api/categories")).json()).map((c: { name: string }) => c.name)).toEqual(["Groceries"]);
+    },
+    "PATCH /api/categories/:id": async (w) => {
+      await notFound(await w.intruder.patch(`/api/categories/${w.a.categoryId}`, { name: "Hijacked" }));
+      expect((await (await w.a.browser.get("/api/categories")).json())[0].name).toBe("Groceries");
+    },
+    "POST /api/categories/:id/archive": async (w) => {
+      await notFound(await w.intruder.post(`/api/categories/${w.a.categoryId}/archive`));
+      expect((await (await w.a.browser.get("/api/categories")).json())[0].archivedAt).toBeNull();
+      expect((await w.a.browser.post(`/api/categories/${w.a.categoryId}/archive`)).status).toBe(409); // in use by the Schedule: the 404 above was isolation, not this
+    },
+    "POST /api/categories/:id/unarchive": async (w) => {
+      // The Schedule uses Groceries, so archive a Category of its own.
+      const half = { rule: "fraction", numerator: 1, denominator: 2 };
+      const old = await (await w.a.browser.post("/api/categories", { name: "Old", shares: { [w.a.partyId]: half, [w.a.hilltopId]: half } })).json();
+      await w.a.browser.post(`/api/categories/${old.id}/archive`);
+      await notFound(await w.intruder.post(`/api/categories/${old.id}/unarchive`));
+      expect((await (await w.a.browser.get("/api/categories?includeArchived=true")).json()).find((c: { id: string }) => c.id === old.id).archivedAt).not.toBeNull();
+    },
+    "GET /api/balance": async (w) => {
+      const b = await (await w.intruder.get("/api/balance")).json();
+      expect(b).toEqual({ pairs: [], draftCount: 0, openFlagCount: 0 });
+      await notFound(await w.intruder.get(`/api/balance?assumeConfirmed=${w.a.draftId}`));
+    },
+    "GET /api/needs-a-look": async (w) => expect(await (await w.intruder.get("/api/needs-a-look")).json()).toEqual({ drafts: [], flagged: [] }),
+    "GET /api/entries": async (w) => {
+      expect(await (await w.intruder.get("/api/entries?includeDeleted=true")).json()).toEqual({ entries: [], nextCursor: null });
+      expect((await (await w.intruder.get("/api/entries?text=market")).json()).entries).toEqual([]);
+      expect((await (await w.intruder.get(`/api/entries?categoryId=${w.a.categoryId}`)).json()).entries).toEqual([]);
+    },
+    "POST /api/entries": async (w) => {
+      const body = { kind: "expense", date: "2026-12-01", amountCents: 100, payerPartyId: w.a.partyId, categoryId: w.a.categoryId };
+      await notFound(await w.intruder.post("/api/entries", body));
+      await notFound(await w.intruder.post("/api/entries", { kind: "settlement", date: "2026-12-01", amountCents: 100, payerPartyId: w.a.partyId, payeePartyId: w.a.hilltopId }));
+      expect((await (await w.a.browser.get("/api/entries")).json()).entries).toHaveLength(3);
+    },
+    "POST /api/entries/confirm": async (w) => {
+      const { results } = await (await w.intruder.post("/api/entries/confirm", { ids: [w.a.draftId] })).json();
+      expect(results).toEqual([{ id: w.a.draftId, error: expect.objectContaining({ code: "not_found" }) }]);
+      expect((await aEntry(w, w.a.draftId)).status).toBe("draft");
+    },
+    "GET /api/entries/:id": async (w) => {
+      for (const id of [w.a.entryId, w.a.draftId, w.a.deletedId]) await notFound(await w.intruder.get(`/api/entries/${id}`));
+    },
+    "PATCH /api/entries/:id": async (w) => {
+      await notFound(await w.intruder.patch(`/api/entries/${w.a.entryId}`, { description: "Hijacked" }));
+      expect((await aEntry(w)).description).toBe("Market");
+    },
+    "DELETE /api/entries/:id": async (w) => {
+      await notFound(await w.intruder.delete(`/api/entries/${w.a.entryId}`));
+      expect((await aEntry(w)).deletedAt).toBeNull();
+    },
+    "POST /api/entries/:id/confirm": async (w) => {
+      await notFound(await w.intruder.post(`/api/entries/${w.a.draftId}/confirm`));
+      expect((await aEntry(w, w.a.draftId)).status).toBe("draft");
+    },
+    "POST /api/entries/:id/discard": async (w) => {
+      await notFound(await w.intruder.post(`/api/entries/${w.a.draftId}/discard`));
+      expect((await aEntry(w, w.a.draftId)).deletedAt).toBeNull();
+    },
+    "POST /api/entries/:id/restore": async (w) => {
+      await notFound(await w.intruder.post(`/api/entries/${w.a.deletedId}/restore`));
+      expect((await aEntry(w, w.a.deletedId)).deletedAt).not.toBeNull();
+    },
+    "PUT /api/entries/:id/schedule": async (w) => {
+      await notFound(await w.intruder.put(`/api/entries/${w.a.entryId}/schedule`, { scheduleId: w.a.scheduleId }));
+      expect((await aEntry(w)).scheduleId).toBeNull();
+    },
+    "DELETE /api/entries/:id/schedule": async (w) => {
+      await w.a.browser.put(`/api/entries/${w.a.entryId}/schedule`, { scheduleId: w.a.scheduleId });
+      await notFound(await w.intruder.delete(`/api/entries/${w.a.entryId}/schedule`));
+      expect((await aEntry(w)).scheduleId).toBe(w.a.scheduleId);
+    },
+    "POST /api/entries/:id/notes": async (w) => {
+      await notFound(await w.intruder.post(`/api/entries/${w.a.entryId}/notes`, { body: "sneaky" }));
+      expect((await aEntry(w)).notes).toHaveLength(1);
+    },
+    "PATCH /api/notes/:id": async (w) => {
+      await notFound(await w.intruder.patch(`/api/notes/${w.a.noteId}`, { body: "hijacked" }));
+      expect((await aEntry(w)).notes[0].body).toBe("private note");
+    },
+    "DELETE /api/notes/:id": async (w) => {
+      await notFound(await w.intruder.delete(`/api/notes/${w.a.noteId}`));
+      expect((await aEntry(w)).notes[0].deletedAt).toBeNull();
+    },
+    "POST /api/entries/:id/flag": async (w) => {
+      await notFound(await w.intruder.post(`/api/entries/${w.a.entryId}/flag`, { note: "sneaky" }));
+      expect((await aEntry(w)).openFlag).toBeNull();
+    },
+    "POST /api/entries/:id/flag/resolve": async (w) => {
+      await notFound(await w.intruder.post(`/api/entries/${w.a.flaggedId}/flag/resolve`));
+      expect((await aEntry(w, w.a.flaggedId)).openFlag).not.toBeNull();
+    },
+  };
+}
 
 const CASES: Record<string, (w: World) => Promise<void>> = {
   "GET /api/me": async (w) => {
@@ -100,7 +228,7 @@ const CASES: Record<string, (w: World) => Promise<void>> = {
   },
   "POST /api/account/recovery-links": async (w) => {
     await notFound(await w.intruder.post("/api/account/recovery-links", { personId: w.a.personId }));
-  },
+  },  ...ledgerCases(),
 };
 
 describe("Household isolation over HTTP", () => {
