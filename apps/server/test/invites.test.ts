@@ -13,7 +13,7 @@ describe("Invites", () => {
     const { res, invite } = await makeInvite(t, browser);
     expect(res.status).toBe(201);
     expect(invite).toMatchObject({ displayName: "Casey", partyId: t.hilltop, expiresAt: new Date(t.clock.now + 7 * DAY).toISOString() });
-    expect(invite.link).toBe(`https://ledger.example.test/join?token=${invite.token}`);
+    expect(invite.link).toBe(`https://ledger.example.test/join#token=${invite.token}`);
     const stored = t.db.$client.prepare("select token_hash from invite").all() as { token_hash: string }[];
     expect(stored[0]!.token_hash).not.toContain(invite.token);
   });

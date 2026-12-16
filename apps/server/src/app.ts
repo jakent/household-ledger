@@ -93,7 +93,7 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
     if (session && token && !c.res.headers.getSetCookie().some((sc) => sc.startsWith(`${SESSION_COOKIE}=`))) startSession(c, { token, expiresAt: new Date(session.expiresAt) });
   });
 
-  api.get("/auth/status", (c) => c.json(auth.status()));
+  api.get("/auth/status", (c) => c.json(auth.status(c.req.header("x-setup-token"))));
 
   api.post("/auth/register/options", async (c) => {
     const body = RegisterOptions.parse(await c.req.json().catch(() => ({})));

@@ -1,0 +1,1 @@
+ALTER TABLE `passkey` ADD `added_via_invite_id` text REFERENCES invite(id);

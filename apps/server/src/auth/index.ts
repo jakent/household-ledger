@@ -21,7 +21,7 @@ type Plan =
   | { kind: "setup"; personId: string; householdId: string; partyId: string; displayName: string }
   | { kind: "invite"; personId: string; displayName: string; tokenHash: string }
   | { kind: "recovery"; personId: string; displayName: string; tokenHash: string }
-  | { kind: "addPasskey"; personId: string; displayName: string };
+  | { kind: "addPasskey"; personId: string; displayName: string; sessionId: string };
 type Pending = { purpose: "register"; challenge: string; plan: Plan } | { purpose: "login"; challenge: string };
 
 export type RegistrationIntent =
@@ -30,9 +30,10 @@ export type RegistrationIntent =
   | { intent: "recovery"; token: string }
   | { intent: "addPasskey" };
 
-/** Who is asking, when someone is signed in. */
+/** Who is asking, when someone is signed in, and by which session. */
 export interface Caller {
   person: { id: string; displayName: string };
+  sessionId: string;
 }
 
 export interface AuthDeps {
@@ -63,7 +64,7 @@ export function createAuth({ db, config, now }: AuthDeps) {
   function planFor(req: RegistrationIntent, caller: Caller | null): Plan {
     if (req.intent === "addPasskey") {
       if (!caller) throw new LedgerError("unauthenticated", "Sign in to add a passkey.");
-      return { kind: "addPasskey", personId: caller.person.id, displayName: caller.person.displayName };
+      return { kind: "addPasskey", personId: caller.person.id, displayName: caller.person.displayName, sessionId: caller.sessionId };
     }
     if (req.intent === "invite") {
       const invite = store.findOpenLink(hashToken(req.token), ["invite"]);
@@ -83,9 +84,12 @@ export function createAuth({ db, config, now }: AuthDeps) {
   }
 
   return {
-    status() {
+    /** Whether setup is open. The Party names go only to whoever presents the setup token. */
+    status(setupToken?: string) {
       const target = store.setupTarget();
-      return target ? { needsSetup: true as const, parties: target.parties } : { needsSetup: false as const };
+      if (!target) return { needsSetup: false as const };
+      const holdsToken = !!setupToken && !!config.setupToken && secretEquals(setupToken, config.setupToken);
+      return holdsToken ? { needsSetup: true as const, parties: target.parties } : { needsSetup: true as const };
     },
 
     async beginRegistration(req: RegistrationIntent, caller: Caller | null) {
@@ -119,7 +123,9 @@ export function createAuth({ db, config, now }: AuthDeps) {
       const passkey = { id: c.id, publicKey: Buffer.from(c.publicKey).toString("base64url"), counter: c.counter, transports: c.transports?.join(",") ?? null, name: opts.name };
       const { plan } = pending;
       if (plan.kind === "addPasskey") {
-        store.addPasskey(plan.personId, passkey);
+        // Signed out (or removed from another device) since the options were asked for: the ceremony is void.
+        if (!store.sessionLive(plan.personId, plan.sessionId)) throw new LedgerError("unauthenticated", "Your session ended; sign in and try again.");
+        if (!store.addPasskey(plan.personId, passkey)) throw new LedgerError("unauthenticated", "Your session ended; sign in and try again.");
         return { personId: plan.personId, session: null };
       }
       if (plan.kind === "invite") {
@@ -179,7 +185,16 @@ export function createAuth({ db, config, now }: AuthDeps) {
     },
 
     passkeys(personId: string, currentPasskeyId: string | null) {
-      return store.listPasskeys(personId).map((p) => ({ id: p.id, name: p.name, createdAt: p.createdAt, lastUsedAt: p.lastUsedAt, current: p.id === currentPasskeyId }));
+      return store.listPasskeysWithOrigin(personId).map((p) => ({ id: p.id, name: p.name, createdAt: p.createdAt, lastUsedAt: p.lastUsedAt, current: p.id === currentPasskeyId, addedVia: p.addedVia }));
+    },
+
+    /** Open recovery links the Person issued or is the target of; never the token. */
+    recoveryLinks(personId: string) {
+      return store.listRecoveryLinks(personId);
+    },
+
+    cancelRecoveryLink(personId: string, id: string) {
+      if (!store.cancelRecoveryLink(personId, id)) throw new LedgerError("not_found", `Recovery link ${id} not found.`);
     },
 
     renamePasskey(personId: string, id: string, name: string) {
@@ -198,7 +213,7 @@ export function createAuth({ db, config, now }: AuthDeps) {
       if (!store.partyInHousehold(creator.householdId, input.partyId)) throw new LedgerError("not_found", `Party ${input.partyId} not found.`);
       const token = generateToken();
       const { id, expiresAt } = store.createLink({ kind: "invite", tokenHash: hashToken(token), householdId: creator.householdId, createdByPersonId: creator.id, ttlMs: INVITE_TTL_MS, ...input });
-      return { id, token, link: `${config.origin}/join?token=${token}`, displayName: input.displayName, partyId: input.partyId, expiresAt };
+      return { id, token, link: `${config.origin}/join#token=${token}`, displayName: input.displayName, partyId: input.partyId, expiresAt };
     },
 
     /** A link letting `personId` add a passkey to their own account after losing every other way in. Another Person issues it. */
@@ -208,7 +223,7 @@ export function createAuth({ db, config, now }: AuthDeps) {
       if (!person) throw new LedgerError("not_found", `Person ${personId} not found.`);
       const token = generateToken();
       const { id, expiresAt } = store.createLink({ kind: "recovery", tokenHash: hashToken(token), householdId: person.householdId, partyId: person.partyId, personId, displayName: person.displayName, createdByPersonId: creator.id, ttlMs: INVITE_TTL_MS });
-      return { id, token, link: `${config.origin}/recover?token=${token}`, personId, expiresAt };
+      return { id, token, link: `${config.origin}/recover#token=${token}`, personId, expiresAt };
     },
 
     /** Operator: a recovery link for any Person, valid for an hour. Recorded with no creating Person. */
@@ -217,7 +232,7 @@ export function createAuth({ db, config, now }: AuthDeps) {
       if (!person) throw new LedgerError("not_found", `Person ${personId} not found.`);
       const token = generateToken();
       const { expiresAt } = store.createLink({ kind: "operator_recovery", tokenHash: hashToken(token), householdId: person.householdId, partyId: person.partyId, personId, displayName: person.displayName, createdByPersonId: null, ttlMs: OPERATOR_LINK_TTL_MS });
-      return { link: `${config.origin}/recover?token=${token}`, expiresAt };
+      return { link: `${config.origin}/recover#token=${token}`, expiresAt };
     },
 
     /** Operator: revokes the Person's sessions, passkeys and agent tokens. Their History stays. */

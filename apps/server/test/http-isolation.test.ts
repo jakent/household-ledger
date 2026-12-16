@@ -13,7 +13,7 @@ import { Browser, firstPerson, invitedPerson, makeTestApp, privateRoutes, second
 interface World {
   t: TestApp;
   /** Household A, which the intruder targets. */
-  a: { browser: Browser; personId: string; partyId: string; deviceId: string; passkeyId: string; agentTokenId: string; inviteId: string; inviteToken: string };
+  a: { browser: Browser; personId: string; partyId: string; deviceId: string; passkeyId: string; agentTokenId: string; inviteId: string; inviteToken: string; recoveryLinkId: string };
   /** A Person of Household B, signed in. */
   intruder: Browser;
 }
@@ -27,9 +27,10 @@ async function world(): Promise<World> {
   const [passkey] = await (await browser.get("/api/account/passkeys")).json();
   const token = await (await browser.post("/api/account/agent-tokens", { name: "Claude" })).json();
   const invite = await (await browser.post("/api/account/invites", { partyId: t.riverside, displayName: "Pending" })).json();
-  void casey;
+  const caseyId = (await (await casey.browser.get("/api/me")).json()).person.id;
+  const recovery = await (await browser.post("/api/account/recovery-links", { personId: caseyId })).json();
   const intruder = await secondHousehold(t);
-  return { t, a: { browser, personId: me.person.id, partyId: t.riverside, deviceId: device.id, passkeyId: passkey.id, agentTokenId: token.id, inviteId: invite.id, inviteToken: invite.token }, intruder };
+  return { t, a: { browser, personId: me.person.id, partyId: t.riverside, deviceId: device.id, passkeyId: passkey.id, agentTokenId: token.id, inviteId: invite.id, inviteToken: invite.token, recoveryLinkId: recovery.id }, intruder };
 }
 
 const notFound = async (res: Response) => expect(res.status).toBe(404);
@@ -89,6 +90,13 @@ const CASES: Record<string, (w: World) => Promise<void>> = {
   "DELETE /api/account/invites/:id": async (w) => {
     await notFound(await w.intruder.delete(`/api/account/invites/${w.a.inviteId}`));
     expect(await (await w.a.browser.get("/api/account/invites")).json()).toHaveLength(1);
+  },
+  "GET /api/account/recovery-links": async (w) => {
+    expect(await (await w.intruder.get("/api/account/recovery-links")).json()).toEqual([]);
+  },
+  "DELETE /api/account/recovery-links/:id": async (w) => {
+    await notFound(await w.intruder.delete(`/api/account/recovery-links/${w.a.recoveryLinkId}`));
+    expect(await (await w.a.browser.get("/api/account/recovery-links")).json()).toHaveLength(1);
   },
   "POST /api/account/recovery-links": async (w) => {
     await notFound(await w.intruder.post("/api/account/recovery-links", { personId: w.a.personId }));

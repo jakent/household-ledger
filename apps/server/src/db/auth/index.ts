@@ -1,3 +1,4 @@
+import { alias } from "drizzle-orm/sqlite-core";
 import { and, asc, count, eq, gt, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { ulid } from "ulid";
 import type { Db } from "../client";
@@ -9,6 +10,8 @@ export interface NewPasskey {
   counter: number;
   transports: string | null;
   name: string;
+  /** The recovery link this passkey is added through, if any. */
+  addedViaInviteId?: string | null;
 }
 
 export interface SessionPerson {
@@ -25,6 +28,7 @@ export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const SESSION_TTL_MS = 60 * 24 * 60 * 60 * 1000;
 
 /** A link counts only while the Person who made it is still active; operator links have no creator. */
+const targetActive = sql`(${t.invite.personId} IS NULL OR EXISTS (SELECT 1 FROM person target WHERE target.id = ${t.invite.personId} AND target.deactivated_at IS NULL))`;
 const creatorActive = sql`(${t.invite.createdByPersonId} IS NULL OR EXISTS (SELECT 1 FROM person WHERE person.id = ${t.invite.createdByPersonId} AND person.deactivated_at IS NULL))`;
 
 /**
@@ -59,8 +63,57 @@ export function authDb(db: Db, now: () => string) {
       return db.select().from(t.passkey).where(eq(t.passkey.personId, personId)).orderBy(asc(t.passkey.createdAt), asc(t.passkey.id)).all();
     },
 
-    addPasskey(personId: string, passkey: NewPasskey) {
-      db.insert(t.passkey).values({ ...passkey, personId, createdAt: now() }).run();
+    /** Adds a passkey to an active Person; false if the Person is deactivated. */
+    addPasskey(personId: string, passkey: NewPasskey): boolean {
+      return db.transaction((tx) => {
+        if (!tx.select({ id: t.person.id }).from(t.person).where(and(eq(t.person.id, personId), isNull(t.person.deactivatedAt))).get()) return false;
+        tx.insert(t.passkey).values({ ...passkey, personId, createdAt: now() }).run();
+        return true;
+      });
+    },
+
+    /** A Person's passkeys with where each came from: the recovery link that added it and whoever issued it. */
+    listPasskeysWithOrigin(personId: string) {
+      const issuer = alias(t.person, "issuer");
+      return db
+        .select({ k: t.passkey, kind: t.invite.kind, issuerId: issuer.id, issuerName: issuer.displayName })
+        .from(t.passkey)
+        .leftJoin(t.invite, eq(t.passkey.addedViaInviteId, t.invite.id))
+        .leftJoin(issuer, eq(t.invite.createdByPersonId, issuer.id))
+        .where(eq(t.passkey.personId, personId))
+        .orderBy(asc(t.passkey.createdAt), asc(t.passkey.id))
+        .all()
+        .map((r) => ({ ...r.k, addedVia: r.kind ? { kind: r.kind, by: r.issuerId ? { id: r.issuerId, displayName: r.issuerName! } : null } : null }));
+    },
+
+    /** Whether the session with this public id is live (unexpired) and is the Person's. */
+    sessionLive(personId: string, sessionId: string): boolean {
+      if (!/^[0-9a-f]{16}$/.test(sessionId)) return false;
+      return !!db.select({ h: t.session.tokenHash }).from(t.session).where(and(eq(t.session.personId, personId), like(t.session.tokenHash, `${sessionId}%`), gt(t.session.expiresAt, now()))).get();
+    },
+
+    /** Open recovery links a Person issued or is the target of, soonest to expire first. */
+    listRecoveryLinks(personId: string) {
+      const issuer = alias(t.person, "issuer");
+      return db
+        .select({ l: t.invite, issuerId: issuer.id, issuerName: issuer.displayName })
+        .from(t.invite)
+        .leftJoin(issuer, eq(t.invite.createdByPersonId, issuer.id))
+        .where(and(inArray(t.invite.kind, [...RECOVERY_KINDS]), or(eq(t.invite.createdByPersonId, personId), eq(t.invite.personId, personId)), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt), gt(t.invite.expiresAt, now())))
+        .orderBy(asc(t.invite.expiresAt), asc(t.invite.id))
+        .all()
+        .map((r) => ({ id: r.l.id, personId: r.l.personId!, displayName: r.l.displayName, issuedBy: r.issuerId ? { id: r.issuerId, displayName: r.issuerName! } : null, expiresAt: r.l.expiresAt }));
+    },
+
+    /** Cancels an open recovery link the Person issued or is the target of. */
+    cancelRecoveryLink(personId: string, id: string): boolean {
+      return (
+        db
+          .update(t.invite)
+          .set({ cancelledAt: now() })
+          .where(and(eq(t.invite.id, id), inArray(t.invite.kind, [...RECOVERY_KINDS]), or(eq(t.invite.createdByPersonId, personId), eq(t.invite.personId, personId)), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt)))
+          .run().changes > 0
+      );
     },
 
     renamePasskey(personId: string, id: string, name: string): boolean {
@@ -97,7 +150,7 @@ export function authDb(db: Db, now: () => string) {
       return db
         .select()
         .from(t.invite)
-        .where(and(eq(t.invite.tokenHash, tokenHash), inArray(t.invite.kind, [...kinds]), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt), gt(t.invite.expiresAt, now()), creatorActive))
+        .where(and(eq(t.invite.tokenHash, tokenHash), inArray(t.invite.kind, [...kinds]), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt), gt(t.invite.expiresAt, now()), creatorActive, targetActive))
         .get() ?? null;
     },
 
@@ -159,11 +212,11 @@ export function authDb(db: Db, now: () => string) {
         const claimed = tx
           .update(t.invite)
           .set({ usedAt: at })
-          .where(and(eq(t.invite.tokenHash, input.tokenHash), inArray(t.invite.kind, [...RECOVERY_KINDS]), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt), gt(t.invite.expiresAt, at), creatorActive))
+          .where(and(eq(t.invite.tokenHash, input.tokenHash), inArray(t.invite.kind, [...RECOVERY_KINDS]), isNull(t.invite.usedAt), isNull(t.invite.cancelledAt), gt(t.invite.expiresAt, at), creatorActive, targetActive))
           .returning()
           .get();
         if (!claimed?.personId) return null;
-        tx.insert(t.passkey).values({ ...input.passkey, personId: claimed.personId, createdAt: at }).run();
+        tx.insert(t.passkey).values({ ...input.passkey, personId: claimed.personId, createdAt: at, addedViaInviteId: claimed.id }).run();
         return claimed.personId;
       });
     },

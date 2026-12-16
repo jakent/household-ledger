@@ -24,7 +24,7 @@ describe("operator create-household", () => {
   it("creates the Household and its Parties, ready for the setup token", async () => {
     const { op, app } = fresh();
     expect(op(...create)).toMatch(/Test Household/);
-    const status = await (await app.request("/api/auth/status")).json();
+    const status = await (await app.request("/api/auth/status", { headers: { "x-setup-token": SETUP_TOKEN } })).json();
     expect(status.needsSetup).toBe(true);
     expect(status.parties.map((p: { name: string }) => p.name)).toEqual(["Hilltop", "Riverside"]);
     const browser = new Browser(app);
@@ -52,7 +52,7 @@ describe("operator create-household", () => {
 async function withPerson() {
   const t = fresh();
   t.op(...create);
-  const status = await (await t.app.request("/api/auth/status")).json();
+  const status = await (await t.app.request("/api/auth/status", { headers: { "x-setup-token": SETUP_TOKEN } })).json();
   const browser = new Browser(t.app);
   const key = newKey();
   await register(browser, key, { intent: "setup", setupToken: SETUP_TOKEN, partyId: status.parties[0].id, displayName: "Avery" });
@@ -65,7 +65,7 @@ describe("operator recovery-link", () => {
     const { op, app, browser, personId, clock } = await withPerson();
     const out = op("recovery-link", personId);
     const token = /token=([\w-]+)/.exec(out)![1]!;
-    expect(out).toContain("https://ledger.example.test/recover?token=");
+    expect(out).toContain("https://ledger.example.test/recover#token=");
     const phone = new Browser(app);
     expect((await register(phone, newKey(), { intent: "recovery", token }, "New phone")).status).toBe(200);
     expect(await (await phone.get("/api/me")).json()).toMatchObject({ person: { id: personId } });

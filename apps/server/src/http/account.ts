@@ -37,6 +37,11 @@ export function accountRoutes(auth: Auth, opts: { clearSession: (c: Context<Env>
     return c.json({ ok: true });
   });
 
+  r.get("/recovery-links", (c) => c.json(auth.recoveryLinks(me(c).person.id)));
+  r.delete("/recovery-links/:id", (c) => {
+    auth.cancelRecoveryLink(me(c).person.id, c.req.param("id"));
+    return c.json({ ok: true });
+  });
   r.post("/recovery-links", async (c) => {
     const { personId } = z.object({ personId: z.string() }).parse(await c.req.json().catch(() => ({})));
     return c.json(auth.createRecoveryLink(me(c).person, personId), 201);

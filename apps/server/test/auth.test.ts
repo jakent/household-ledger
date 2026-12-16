@@ -9,10 +9,14 @@ describe("setup: the first Person", () => {
     expect(await res.json()).toEqual({ ok: true });
   });
 
-  it("says setup is needed, and which Parties can be joined, until a Person exists", async () => {
+  it("says only that setup is needed until a Person exists, and which Parties can be joined only to whoever holds the setup token", async () => {
     const t = makeTestApp();
     const browser = new Browser(t.app);
-    expect(await (await browser.get("/api/auth/status")).json()).toEqual({
+    expect(await (await browser.get("/api/auth/status")).json()).toEqual({ needsSetup: true });
+    const wrong = await browser.fetch("/api/auth/status", { headers: { "x-setup-token": "not-the-token-not-the-token" } });
+    expect(await wrong.json()).toEqual({ needsSetup: true });
+    const right = await browser.fetch("/api/auth/status", { headers: { "x-setup-token": SETUP_TOKEN } });
+    expect(await right.json()).toEqual({
       needsSetup: true,
       parties: [
         { id: t.hilltop, name: "Hilltop" },
@@ -20,7 +24,7 @@ describe("setup: the first Person", () => {
       ],
     });
     await firstPerson(t);
-    expect(await (await browser.get("/api/auth/status")).json()).toEqual({ needsSetup: false });
+    expect(await (await browser.fetch("/api/auth/status", { headers: { "x-setup-token": SETUP_TOKEN } })).json()).toEqual({ needsSetup: false });
   });
 
   it("registers the first Person into the chosen Party with the setup token, and signs them in", async () => {

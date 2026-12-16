@@ -79,7 +79,7 @@ describe("the web app", () => {
     const deep = await app.request("/settings/account");
     expect(deep.status).toBe(200);
     expect(await deep.text()).toContain("<title>Ledger</title>");
-    expect((await app.request("/join?token=abc")).status).toBe(200);
+    expect((await app.request("/join#token=abc")).status).toBe(200);
   });
 
   it("does not let the fallback swallow the API or health check", async () => {

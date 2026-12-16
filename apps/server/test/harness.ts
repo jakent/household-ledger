@@ -128,7 +128,7 @@ export async function secondHousehold(t: TestApp) {
   const auth = createAuth({ db: t.db, config: t.config, now: () => t.clock.now });
   const { link } = auth.operatorRecoveryLink(drew.id);
   const browser = new Browser(t.app);
-  const res = await register(browser, newKey(), { intent: "recovery", token: new URL(link).searchParams.get("token") });
+  const res = await register(browser, newKey(), { intent: "recovery", token: new URL(link).hash.slice("#token=".length) });
   if (res.status !== 200) throw new Error(`second household sign-in failed: ${res.status}`);
   return browser;
 }

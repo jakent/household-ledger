@@ -5,7 +5,7 @@
  * Change a table here, then `pnpm db:generate`.
  */
 import { sql } from "drizzle-orm";
-import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { type AnySQLiteColumn, check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const bool = (name: string) => integer(name, { mode: "boolean" }).notNull().default(false);
 
@@ -271,6 +271,8 @@ export const passkey = sqliteTable("passkey", {
   name: text("name").notNull(),
   createdAt: text("created_at").notNull(),
   lastUsedAt: text("last_used_at"),
+  /** The recovery link (invite row) this passkey was added through; null for a passkey added any other way. */
+  addedViaInviteId: text("added_via_invite_id").references((): AnySQLiteColumn => invite.id),
 });
 
 export const session = sqliteTable("session", {

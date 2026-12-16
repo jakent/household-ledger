@@ -15,7 +15,7 @@ describe("recovery links", () => {
     const res = await avery.browser.post("/api/account/recovery-links", { personId: caseyId });
     expect(res.status).toBe(201);
     const link = await res.json();
-    expect(link.link).toBe(`https://ledger.example.test/recover?token=${link.token}`);
+    expect(link.link).toBe(`https://ledger.example.test/recover#token=${link.token}`);
     expect(link.expiresAt).toBe(new Date(t.clock.now + 7 * DAY).toISOString());
 
     const fresh = new Browser(t.app);
