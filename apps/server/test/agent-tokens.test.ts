@@ -46,7 +46,8 @@ describe("agent tokens", () => {
 
   it("have no expiry, and revoking one stops it at once", async () => {
     const { t, auth, created, browser } = await world();
-    for (let i = 0; i < 8; i++) {
+    // Stays within the cookie library's 400-days-from-the-real-clock cap on the test browser's session cookie.
+    for (let i = 0; i < 6; i++) {
       t.clock.now += 50 * DAY;
       await browser.get("/api/me"); // keeps the browser's own session alive; the token needs no such thing
     }

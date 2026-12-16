@@ -68,9 +68,10 @@ describe("passkeys", () => {
     const t = makeTestApp();
     const { browser } = await firstPerson(t);
     t.clock.now += 1000;
+    const before = browser.cookies.get("hl_session");
     const { key, res } = await addPasskey(browser, "Laptop");
     expect(res.status).toBe(200);
-    expect(browser.lastCookies.some((c) => c.startsWith("hl_session="))).toBe(false);
+    expect(browser.cookies.get("hl_session")).toBe(before); // the same session, not a new one
     const list = await (await browser.get("/api/account/passkeys")).json();
     expect(list.map((p: { name: string }) => p.name)).toEqual(["iPhone", "Laptop"]);
     expect((await signIn(new Browser(t.app), key)).status).toBe(200);
