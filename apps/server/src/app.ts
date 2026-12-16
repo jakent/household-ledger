@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { createAuth, type Auth } from "./auth";
@@ -14,6 +15,7 @@ import { toHttpError } from "./http/errors";
 
 const SESSION_COOKIE = "hl_session";
 const CHALLENGE_COOKIE = "hl_challenge";
+const MAX_BODY_BYTES = 64 * 1024;
 
 type Session = NonNullable<ReturnType<Auth["resolveSession"]>>;
 /** `session` and `hdb` are set only behind the session check: a `HouseholdDb` for the session's Person, acting through the UI. */
@@ -63,7 +65,11 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
     await next();
     c.header("X-Robots-Tag", "noindex");
     c.header("X-Content-Type-Options", "nosniff");
-    c.header("Referrer-Policy", "same-origin");
+    c.header("Referrer-Policy", "no-referrer");
+    c.header("X-Frame-Options", "DENY");
+    // The built web app loads only its own files; HSTS is the reverse proxy's job (docs/spec/server.md).
+    c.header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+    if (c.req.path.startsWith("/api/")) c.header("Cache-Control", "no-store");
   });
   app.onError((err, c) => {
     const { status, body } = toHttpError(err);
@@ -77,6 +83,12 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
   });
 
   const api = new Hono<Env>();
+  api.use(
+    bodyLimit({
+      maxSize: MAX_BODY_BYTES,
+      onError: (c) => c.json({ code: "payload_too_large", message: "That request is too large.", details: {} }, 413),
+    }),
+  );
   // Cookies ride along on cross-site requests; a write must come from this app's own origin.
   api.use(async (c, next) => {
     if (c.req.method !== "GET" && c.req.method !== "HEAD" && c.req.header("origin") !== config.origin) {
@@ -158,6 +170,17 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
   if (config.webDist) {
     const root = resolve(config.webDist);
     const indexHtml = readFileSync(join(root, "index.html"), "utf8");
+    // Never serve a dotfile (.env, .git/…), however its name is escaped; and never answer one with the index.html fallback.
+    app.use("*", async (c, next) => {
+      let path: string;
+      try {
+        path = decodeURIComponent(c.req.path);
+      } catch {
+        return c.json({ code: "not_found", message: "No such file.", details: {} }, 404);
+      }
+      if (path.split("/").some((seg) => seg.startsWith("."))) return c.json({ code: "not_found", message: "No such file.", details: {} }, 404);
+      await next();
+    });
     app.use("/assets/*", serveStatic({ root: relative(process.cwd(), root), onFound: (_p, c) => void c.header("Cache-Control", "public, max-age=31536000, immutable") }));
     app.use("*", serveStatic({ root: relative(process.cwd(), root) }));
     app.get("*", (c) => {
