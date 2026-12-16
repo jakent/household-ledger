@@ -47,7 +47,7 @@ describe("editing a Schedule", () => {
     post(w, s);
     expect(w.avery.getSchedule(s.id).postFrom).toBe("2026-02-01");
     expect(w.avery.editSchedule(s.id, { amountCents: 130000 }).postFrom).toBe("2026-04-01");
-    expect(w.avery.editSchedule(s.id, { dayOfMonth: 20 }).postFrom).toBe("2026-03-20");
+    expect(w.avery.editSchedule(s.id, { dayOfMonth: 20 }).postFrom).toBe("2026-04-20");
     w.setToday("2026-03-20");
     expect(w.avery.editSchedule(s.id, { amountCents: 140000 }).postFrom).toBe("2026-04-20");
   });

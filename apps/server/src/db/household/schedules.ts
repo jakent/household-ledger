@@ -115,7 +115,9 @@ const sameEnd = (a: EndCondition, b: EndCondition) => {
   return x.endKind === y.endKind && x.endCount === y.endCount && x.endDate === y.endDate && x.endTotalCents === y.endTotalCents;
 };
 
-const holdsDueDate = (linked: ReturnType<typeof linkedExpenses>) => linked.some((e) => e.dueDate !== null);
+/** The latest Due date any live linked Entry (a Draft included) holds, or null if none does. */
+const latestHeldDue = (linked: ReturnType<typeof linkedExpenses>) =>
+  linked.reduce<string | null>((latest, e) => (e.dueDate !== null && (latest === null || e.dueDate > latest) ? e.dueDate : latest), null);
 
 function insertShares(tx: Tx, scheduleId: string, rules: SharesInput) {
   tx.delete(t.scheduleShare).where(eq(t.scheduleShare.scheduleId, scheduleId)).run();
@@ -214,7 +216,7 @@ export const schedules = {
       const linked = linkedExpenses(tx, id);
       const endedBefore = describeSchedule(factsOf(current), linkedFacts(linked), today).ended;
       const futureOnly = set.amountCents !== undefined || set.payerPartyId !== undefined || set.categoryId !== undefined || set.dayOfMonth !== undefined || sharesChanged;
-      const postFrom = nextPostFrom({ kind: "edit", futureOnly, endChanged, endedBefore }, { firstDueDate: row.firstDueDate, dayOfMonth: day, postFrom: row.postFrom, hasLinkedDue: holdsDueDate(linked) }, today);
+      const postFrom = nextPostFrom({ kind: "edit", futureOnly, endChanged, endedBefore }, { firstDueDate: row.firstDueDate, dayOfMonth: day, postFrom: row.postFrom, latestHeldDue: latestHeldDue(linked) }, today);
       if (postFrom !== row.postFrom) set.postFrom = postFrom;
 
       return changeSchedule(tx, ctx, id, "edit", (at) => {
@@ -246,7 +248,7 @@ export const schedules = {
       requireUi(ctx);
       const row = requireSchedule(tx, ctx, id);
       if (!row.pausedAt) return scheduleView(tx, ctx, row);
-      const postFrom = nextPostFrom({ kind: "resume" }, { ...row, hasLinkedDue: true }, householdToday(tx, ctx));
+      const postFrom = nextPostFrom({ kind: "resume" }, { ...row, latestHeldDue: null }, householdToday(tx, ctx));
       return changeSchedule(tx, ctx, id, "resume", (at) => {
         tx.update(t.schedule).set({ pausedAt: null, postFrom, updatedAt: at }).where(eq(t.schedule.id, id)).run();
       });
@@ -315,7 +317,7 @@ export function trackEnded<T>(tx: Tx, ctx: Ctx, scheduleIds: (string | null)[], 
   ids.forEach((id, i) => {
     if (before[i] !== true || ended(id) !== false) return;
     const row = requireScheduleRowAnyState(tx, ctx, id);
-    const postFrom = nextPostFrom({ kind: "unended" }, { ...row, hasLinkedDue: true }, householdToday(tx, ctx));
+    const postFrom = nextPostFrom({ kind: "unended" }, { ...row, latestHeldDue: null }, householdToday(tx, ctx));
     if (postFrom === row.postFrom) return;
     changeSchedule(tx, ctx, id, "edit", (at) => {
       tx.update(t.schedule).set({ postFrom, updatedAt: at }).where(eq(t.schedule.id, id)).run();
@@ -324,9 +326,15 @@ export function trackEnded<T>(tx: Tx, ctx: Ctx, scheduleIds: (string | null)[], 
   return result;
 }
 
-/** A posted Expense that is deleted or unlinked leaves its Due date skipped, so the clock does not post it again. */
-export function holdDueDate(tx: Tx, ctx: Ctx, scheduleId: string | null, dueDate: string | null) {
-  if (!scheduleId || !dueDate) return;
+/** Only an Expense the Schedule itself created (always confirmed) can leave a removed posting behind: never a Draft or a manual Expense. */
+const isPosting = (e: { createdChannel: string }) => e.createdChannel === "schedule";
+
+type Posting = { scheduleId: string | null; dueDate: string | null; createdChannel: string };
+
+/** A posting that is deleted, unlinked or re-linked to another Schedule leaves its Due date skipped, so the clock does not post it again. */
+export function holdDueDate(tx: Tx, ctx: Ctx, entry: Posting) {
+  const { scheduleId, dueDate } = entry;
+  if (!scheduleId || !dueDate || !isPosting(entry)) return;
   const row = tx.select().from(t.schedule).where(eq(t.schedule.id, scheduleId)).get();
   if (!row || row.deletedAt) return;
   if (tx.select().from(t.scheduleSkip).where(and(eq(t.scheduleSkip.scheduleId, scheduleId), eq(t.scheduleSkip.dueDate, dueDate))).get()) return;
@@ -336,9 +344,9 @@ export function holdDueDate(tx: Tx, ctx: Ctx, scheduleId: string | null, dueDate
   });
 }
 
-/** The reverse of `holdDueDate`: an Expense restored or linked again takes its Due date back. */
-export function releaseDueDate(tx: Tx, ctx: Ctx, scheduleId: string | null, dueDate: string | null) {
-  if (!scheduleId || !dueDate) return;
+/** The reverse of `holdDueDate`: a posting restored or linked again takes its Due date back. */
+export function releaseDueDate(tx: Tx, ctx: Ctx, entry: Posting, scheduleId: string | null, dueDate: string | null) {
+  if (!scheduleId || !dueDate || !isPosting(entry)) return;
   const row = tx.select().from(t.schedule).where(eq(t.schedule.id, scheduleId)).get();
   if (!row || row.deletedAt) return;
   if (!tx.select().from(t.scheduleSkip).where(and(eq(t.scheduleSkip.scheduleId, scheduleId), eq(t.scheduleSkip.dueDate, dueDate))).get()) return;

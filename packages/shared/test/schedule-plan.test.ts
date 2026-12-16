@@ -120,17 +120,27 @@ describe("describeSchedule", () => {
 });
 
 describe("nextPostFrom", () => {
-  const rule = { firstDueDate: "2026-01-10", dayOfMonth: 10, postFrom: "2026-01-10", hasLinkedDue: true };
+  const rule = { firstDueDate: "2026-01-10", dayOfMonth: 10, postFrom: "2026-01-10", latestHeldDue: "2026-03-10" as string | null };
   const edit = { kind: "edit", futureOnly: true, endChanged: false, endedBefore: false } as const;
   it("moves past today when a future-only field changed and an Entry already holds a Due date", () => {
     expect(nextPostFrom(edit, rule, "2026-03-15")).toBe("2026-04-10");
     expect(nextPostFrom(edit, rule, "2026-03-10")).toBe("2026-04-10");
   });
-  it("uses the new day of month", () => {
-    expect(nextPostFrom(edit, { ...rule, dayOfMonth: 20 }, "2026-03-15")).toBe("2026-03-20");
+  it("a day change never posts a month twice: it starts in the month after the latest held Due date", () => {
+    // March 10 is held, so a new day 20 starts in April, not March 20.
+    expect(nextPostFrom(edit, { ...rule, dayOfMonth: 20 }, "2026-03-15")).toBe("2026-04-20");
+    // February 10 posted, day changes on Feb 11: next is March 20.
+    expect(nextPostFrom(edit, { ...rule, dayOfMonth: 20, latestHeldDue: "2026-02-10" }, "2026-02-11")).toBe("2026-03-20");
+    // a held Due date further ahead (a Draft in June) pushes it past June.
+    expect(nextPostFrom(edit, { ...rule, dayOfMonth: 20, latestHeldDue: "2026-06-10" }, "2026-03-15")).toBe("2026-07-20");
+    // moving to an earlier day in the same month as a held date still waits for the next month.
+    expect(nextPostFrom(edit, { ...rule, dayOfMonth: 5, latestHeldDue: "2026-02-10" }, "2026-02-11")).toBe("2026-03-05");
+  });
+  it("never moves post_from backwards on an edit", () => {
+    expect(nextPostFrom(edit, { ...rule, postFrom: "2026-09-10" }, "2026-03-15")).toBe("2026-09-10");
   });
   it("does not move before any Entry holds a Due date, so catch-up survives a typo fix", () => {
-    expect(nextPostFrom(edit, { ...rule, hasLinkedDue: false }, "2026-03-15")).toBe("2026-01-10");
+    expect(nextPostFrom(edit, { ...rule, latestHeldDue: null }, "2026-03-15")).toBe("2026-01-10");
   });
   it("does not move for edits to fields that do not touch future postings", () => {
     expect(nextPostFrom({ ...edit, futureOnly: false }, rule, "2026-03-15")).toBe("2026-01-10");
@@ -138,7 +148,7 @@ describe("nextPostFrom", () => {
   });
   it("moves when the end condition of an Ended Schedule changes, even with nothing linked", () => {
     const c = { kind: "edit", futureOnly: false, endChanged: true, endedBefore: true } as const;
-    expect(nextPostFrom(c, { ...rule, hasLinkedDue: false }, "2026-03-15")).toBe("2026-04-10");
+    expect(nextPostFrom(c, { ...rule, latestHeldDue: null }, "2026-03-15")).toBe("2026-04-10");
   });
   it("resume starts at the first Due date today or later, never earlier than post_from", () => {
     expect(nextPostFrom({ kind: "resume" }, rule, "2026-03-10")).toBe("2026-03-10");
@@ -148,5 +158,21 @@ describe("nextPostFrom", () => {
   it("un-ending starts after today and never earlier than post_from", () => {
     expect(nextPostFrom({ kind: "unended" }, rule, "2026-03-10")).toBe("2026-04-10");
     expect(nextPostFrom({ kind: "unended" }, { ...rule, postFrom: "2026-09-10" }, "2026-03-10")).toBe("2026-09-10");
+  });
+});
+
+describe("a total too far ahead to list", () => {
+  const far = { ...monthly, amountCents: 100, end: { kind: "total", totalCents: 1_000_050 } } as const;
+  it("counts the postings still to come, rounding up and counting a pending Draft, with no projected date", () => {
+    const draft: LinkedEntry = { dueDate: "2026-01-10", status: "draft", amountCents: 100 };
+    const d = describeSchedule(far, [draft, posted("2026-02-10", 100)], "2026-03-01");
+    // 1_000_050 - 200 = 999_850 to go at 100 each: 9998 whole postings and a part one
+    expect(d.remaining).toEqual({ kind: "total", amountCents: 999_950, postings: 9_999 });
+    expect(d.projectedLastDate).toBeNull();
+  });
+  it("lists them when they fit inside the lookahead", () => {
+    const d = describeSchedule({ ...monthly, amountCents: 100, end: { kind: "total", totalCents: 250 } }, [], "2026-03-01");
+    expect(d.remaining).toEqual({ kind: "total", amountCents: 250, postings: 3 });
+    expect(d.projectedLastDate).toBe("2026-03-10");
   });
 });

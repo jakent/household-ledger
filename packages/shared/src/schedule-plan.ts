@@ -137,10 +137,14 @@ export type PostFromChange =
 
 /**
  * The `post_from` after a change: the earliest Due date the clock may post.
- * It only moves forward, so a change never back-dates postings, and a Schedule
- * that has not posted anything yet keeps its catch-up (`hasLinkedDue` false).
+ * It never moves backwards, on any branch, so a change never back-dates
+ * postings. A Schedule that has not posted anything yet keeps its catch-up
+ * (`latestHeldDue` null: no live linked Entry holds a Due date). Once one does,
+ * a change to future postings starts at the first Due date after today that
+ * is also in a month after the latest held Due date, so a day change never
+ * posts a month twice.
  */
-export function nextPostFrom(change: PostFromChange, s: DueRule & { postFrom: string; hasLinkedDue: boolean }, today: string): string {
+export function nextPostFrom(change: PostFromChange, s: DueRule & { postFrom: string; latestHeldDue: string | null }, today: string): string {
   const later = (a: string, b: string) => (a > b ? a : b);
   switch (change.kind) {
     case "resume":
@@ -150,7 +154,11 @@ export function nextPostFrom(change: PostFromChange, s: DueRule & { postFrom: st
     case "edit": {
       const unending = change.endChanged && change.endedBefore;
       if (unending) return later(s.postFrom, firstDueAfter(s, today));
-      if (change.futureOnly && s.hasLinkedDue) return firstDueAfter(s, today);
+      if (change.futureOnly && s.latestHeldDue !== null) {
+        // Due dates fall on days 1 to 28, so the 28th of the held month is "after that month's Due date".
+        const monthEnd = `${s.latestHeldDue.slice(0, 7)}-28`;
+        return later(s.postFrom, firstDueAfter(s, later(today, monthEnd)));
+      }
       return s.postFrom;
     }
   }
