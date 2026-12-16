@@ -44,6 +44,20 @@ describe("POST /api/schedules", () => {
     expect(await res.json()).toMatchObject({ code: "invalid_input" });
   });
 
+  it.each([
+    ["a day above 28", { dayOfMonth: 29 }, "dayOfMonth"],
+    ["a count above 1,200", { end: { kind: "count", count: 1201 } }, "end.count"],
+    ["a total that is not a number", { end: { kind: "total", totalCents: "100" } }, "end.totalCents"],
+    ["a description of spaces", { description: "   " }, "description"],
+    ["a description over 200 characters", { description: "x".repeat(201) }, "description"],
+    ["an amount that is not an integer", { amountCents: 1.5 }, "amountCents"],
+  ])("names the field at fault for %s", async (_n, over, field) => {
+    const w = await ledgerWorld();
+    const res = await w.avery.post("/api/schedules", rent(w, over));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "invalid_input", details: { fields: [field] } });
+  });
+
   it("is 400 invalid_due_date when the first Due date is off its day", async () => {
     const w = await ledgerWorld();
     const res = await w.avery.post("/api/schedules", rent(w, { firstDueDate: "2027-01-11" }));
@@ -122,6 +136,12 @@ describe("PATCH /api/schedules/:id", () => {
     expect(await res.json()).toMatchObject({ code: "invalid_input" });
   });
 
+  it("names the field at fault: a description of 201 characters, a day of 29", async () => {
+    const { w, url } = await made();
+    expect(await (await w.avery.patch(url, { description: "x".repeat(201) })).json()).toMatchObject({ details: { fields: ["description"] } });
+    expect(await (await w.avery.patch(url, { dayOfMonth: 29 })).json()).toMatchObject({ details: { fields: ["dayOfMonth"] } });
+  });
+
   it("is 404 for an unknown Schedule", async () => {
     const { w } = await made();
     expect((await w.avery.patch("/api/schedules/nope", { description: "x" })).status).toBe(404);
@@ -174,6 +194,15 @@ describe("skip and unskip a Due date", () => {
     expect((await w.avery.post(`${url}/unskip`, { dueDate: "2027-01-10", extra: 1 })).status).toBe(400);
   });
 
+  it("names dueDate when the date is not written YYYY-MM-DD", async () => {
+    const { w, url } = await made();
+    for (const verb of ["skip", "unskip"]) {
+      const res = await w.avery.post(`${url}/${verb}`, { dueDate: "2027-1-10" });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "invalid_input", details: { fields: ["dueDate"] } });
+    }
+  });
+
   it("is 409 schedule_due_taken for a month a linked Expense already holds", async () => {
     const { w, s, url } = await made();
     await w.expense(w.avery, { scheduleId: s.id, dueDate: "2027-01-10" });
@@ -207,7 +236,7 @@ describe("DELETE /api/schedules/:id", () => {
 });
 
 describe("POST /api/schedules with ids that do not exist", () => {
-  it("names another Household's Category, Party or Share payer as 404, not a leak", async () => {
+  it("answers an id that matches no Category, Party or Share payer as 404", async () => {
     const { w } = await made();
     expect((await w.avery.post("/api/schedules", rent(w, { categoryId: "nope" }))).status).toBe(404);
     expect((await w.avery.post("/api/schedules", rent(w, { payerPartyId: "nope" }))).status).toBe(404);

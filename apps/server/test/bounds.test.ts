@@ -77,3 +77,41 @@ describe("Schedule end conditions", () => {
     expect(refusal(() => w.avery.createSchedule({ ...base, end: { kind: "total", totalCents: MAX + 1 } })).code).toBe("invalid_input");
   });
 });
+
+describe("text lengths", () => {
+  const text = (n: number) => "x".repeat(n);
+
+  it("a description is at most 200 characters on an Expense, a Settlement, an edit and a Schedule", () => {
+    const { w, cat, base } = setup();
+    const e = w.avery.createExpense({ ...base, description: text(200) });
+    expect(e.description).toHaveLength(200);
+    expect(refusal(() => w.avery.createExpense({ ...base, description: text(201) })).code).toBe("invalid_input");
+    const settle = { date: "2026-01-04", amountCents: 100, payerPartyId: w.hilltop, payeePartyId: w.riverside };
+    expect(w.avery.createSettlement({ ...settle, description: text(200) }).description).toHaveLength(200);
+    expect(refusal(() => w.avery.createSettlement({ ...settle, description: text(201) })).code).toBe("invalid_input");
+    expect(w.avery.editEntry(e.id, { description: text(200) }).description).toHaveLength(200);
+    expect(refusal(() => w.avery.editEntry(e.id, { description: text(201) })).code).toBe("invalid_input");
+
+    const sched = { description: text(200), amountCents: 1000, payerPartyId: w.riverside, categoryId: cat.id, dayOfMonth: 1, firstDueDate: "2026-02-01" };
+    const s = w.avery.createSchedule(sched);
+    expect(refusal(() => w.avery.createSchedule({ ...sched, description: text(201) })).code).toBe("invalid_input");
+    expect(w.avery.editSchedule(s.id, { description: text(199) }).description).toHaveLength(199);
+    expect(refusal(() => w.avery.editSchedule(s.id, { description: text(201) })).code).toBe("invalid_input");
+  });
+
+  it("a Note, a Flag's note and a resolution note are at most 2,000 characters", () => {
+    const { w, base } = setup();
+    const e = w.avery.createExpense(base);
+    const note = w.avery.addNote(e.id, text(2000));
+    expect(note.body).toHaveLength(2000);
+    expect(refusal(() => w.avery.addNote(e.id, text(2001))).code).toBe("invalid_input");
+    expect(w.avery.editNote(note.id, text(2000)).body).toHaveLength(2000);
+    expect(refusal(() => w.avery.editNote(note.id, text(2001))).code).toBe("invalid_input");
+
+    expect(refusal(() => w.avery.raiseFlag(e.id, text(2001))).code).toBe("invalid_input");
+    w.avery.raiseFlag(e.id, text(2000));
+    const blake = w.as("Blake");
+    expect(refusal(() => blake.resolveFlag(e.id, { note: text(2001) })).code).toBe("invalid_input");
+    expect(blake.resolveFlag(e.id, { note: text(2000) }).resolvedAt).not.toBeNull();
+  });
+});

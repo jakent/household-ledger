@@ -1,4 +1,4 @@
-export { MAX_AMOUNT_CENTS, MAX_END_COUNT, MAX_FRACTION_TERM, MAX_PAGE } from "./limits";
+export { MAX_AMOUNT_CENTS, MAX_DESCRIPTION, MAX_END_COUNT, MAX_FRACTION_TERM, MAX_NOTE, MAX_PAGE } from "./limits";
 export { formatCents, parseDollars } from "./money";
 export { resolveShares, isValidShareRule } from "./shares";
 export type { ShareRule, ShareError, ResolveSharesInput, ResolveSharesResult } from "./shares";

@@ -1,5 +1,5 @@
 import {
-  describeSchedule, isDate, isDueDate, localToday, MAX_AMOUNT_CENTS, MAX_END_COUNT, nextPostFrom, resolveShares,
+  describeSchedule, isDate, isDueDate, localToday, MAX_AMOUNT_CENTS, MAX_DESCRIPTION, MAX_END_COUNT, nextPostFrom, resolveShares,
   type EndCondition, type LinkedEntry, type ScheduleFacts,
 } from "@hl/shared";
 import { and, asc, eq, isNull } from "drizzle-orm";
@@ -26,6 +26,7 @@ const invalid = (message: string) => new LedgerError("invalid_input", message);
 
 function assertDescription(description: string) {
   if (!description.trim()) throw invalid("A Schedule needs a description.");
+  if (description.trim().length > MAX_DESCRIPTION) throw invalid(`A description is at most ${MAX_DESCRIPTION} characters.`);
 }
 
 function assertDay(dayOfMonth: number) {
@@ -171,6 +172,10 @@ export const schedules = {
 
   get: (ctx: Ctx, id: string): ScheduleDetail =>
     inTransaction(ctx, (tx) => ({ ...scheduleView(tx, ctx, requireSchedule(tx, ctx, id)), history: historyOf(tx, ctx, "schedule", id) })),
+
+  /** A Schedule's description, deleted or not: an Entry stays linked to a Schedule after it is deleted. */
+  description: (ctx: Ctx, id: string): string =>
+    inTransaction(ctx, (tx) => requireScheduleRowAnyState(tx, ctx, id).description),
 
   list: (ctx: Ctx): ScheduleView[] =>
     inTransaction(ctx, (tx) =>

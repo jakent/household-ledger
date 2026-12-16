@@ -130,6 +130,10 @@ export function assertAmount(amountCents: number) {
   }
 }
 
+export function assertText(value: string | undefined | null, max: number, what: string) {
+  if (value != null && value.length > max) throw new LedgerError("invalid_input", `${what} is at most ${max} characters.`);
+}
+
 export function assertDate(date: string, field = "date") {
   if (!isDate(date)) {
     throw new LedgerError("invalid_input", `${field} must be a real date written YYYY-MM-DD.`);

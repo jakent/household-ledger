@@ -52,4 +52,28 @@ describe("a month is held once (issue #17)", () => {
     const mar = w.avery.createExpense({ date: "2026-03-10", amountCents: 300, payerPartyId: w.riverside, categoryId: s.categoryId });
     expect(w.avery.linkSchedule(mar.id, s.id, "2026-03-10").dueDate).toBe("2026-03-10");
   });
+
+  it("a Draft holds its month too: a manual create and a link are refused", () => {
+    const { w, s } = setup();
+    const agent = w.as("Avery", "mcp", "Claude");
+    agent.createExpense({ date: "2026-02-10", amountCents: 300, payerPartyId: w.riverside, categoryId: s.categoryId, scheduleId: s.id, dueDate: "2026-02-10" });
+    w.avery.editSchedule(s.id, { dayOfMonth: 20 });
+    expect(refusal(() => w.avery.createExpense({ date: "2026-02-20", amountCents: 300, payerPartyId: w.riverside, categoryId: s.categoryId, scheduleId: s.id, dueDate: "2026-02-20" })).code).toBe("schedule_due_taken");
+    const other = w.avery.createExpense({ date: "2026-02-20", amountCents: 300, payerPartyId: w.riverside, categoryId: s.categoryId });
+    expect(refusal(() => w.avery.linkSchedule(other.id, s.id, "2026-02-20")).code).toBe("schedule_due_taken");
+  });
+
+  it("restores the clock's own Expense into its month after it was deleted", () => {
+    const { w, run } = setup();
+    const [feb] = run("2026-02-12").posted;
+    w.avery.deleteEntry(feb!.entryId);
+    expect(w.avery.restoreEntry(feb!.entryId, {}).deletedAt).toBeNull();
+  });
+
+  it("moves an Entry to another Due date within its own month", () => {
+    const { w, s, manual } = setup();
+    const feb = manual("2026-02-10");
+    w.avery.editSchedule(s.id, { dayOfMonth: 20 });
+    expect(w.avery.linkSchedule(feb.id, s.id, "2026-02-20").dueDate).toBe("2026-02-20");
+  });
 });

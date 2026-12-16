@@ -1,10 +1,10 @@
-import type { ShareRule } from "@hl/shared";
-import { and, asc, between, eq, inArray, isNull, like, ne, or } from "drizzle-orm";
+import { MAX_DESCRIPTION, type ShareRule } from "@hl/shared";
+import { and, asc, between, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { LedgerError } from "../../errors";
 import { columnsToRule, ruleToColumns } from "../rules";
 import * as t from "../schema";
 import {
-  assertAmount, assertDate, assertDueDateOfSchedule, inTransaction, requireActorPerson, requireCategory, requireDraftIfAgent, requireEntryRow,
+  assertAmount, assertDate, assertText, assertDueDateOfSchedule, inTransaction, requireActorPerson, requireCategory, requireDraftIfAgent, requireEntryRow,
   requireLiveEntryRow, refuseSourceFromUi, requireParty, requirePayingPerson, requireSchedule, requireScheduleRowAnyState, requireUsableCategory, type Ctx, type Tx,
 } from "./context";
 import { historyOf, recordHistory } from "./history";
@@ -67,7 +67,7 @@ function assertDueDateFree(tx: Tx, scheduleId: string | null, dueDate: string | 
   if (!scheduleId || !dueDate) return;
   const month = dueDate.slice(0, 7);
   const holder = tx.select().from(t.entry)
-    .where(and(eq(t.entry.scheduleId, scheduleId), like(t.entry.dueDate, `${month}-%`), isNull(t.entry.deletedAt), exceptEntryId ? ne(t.entry.id, exceptEntryId) : undefined))
+    .where(and(eq(t.entry.scheduleId, scheduleId), between(t.entry.dueDate, `${month}-01`, `${month}-31`), isNull(t.entry.deletedAt), exceptEntryId ? ne(t.entry.id, exceptEntryId) : undefined))
     .get();
   if (holder) {
     throw new LedgerError("schedule_due_taken", `Entry ${holder.id} already covers that month of the Schedule.`, { entry: toSummary(holder) });
@@ -144,6 +144,7 @@ const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:
 export function insertExpense(tx: Tx, ctx: Ctx, input: NewExpense): EntryView {
     refuseSourceFromUi(ctx, input);
     assertAmount(input.amountCents);
+    assertText(input.description, MAX_DESCRIPTION, "A description");
     assertDate(input.date);
     requireParty(tx, ctx, input.payerPartyId);
     if (input.paidByPersonId) requirePayingPerson(tx, ctx, input.paidByPersonId, input.payerPartyId);
@@ -183,6 +184,7 @@ export const entries = {
     inTransaction(ctx, (tx) => {
       refuseSourceFromUi(ctx, input);
       assertAmount(input.amountCents);
+      assertText(input.description, MAX_DESCRIPTION, "A description");
       assertDate(input.date);
       assertMethod(input.method);
       requireParty(tx, ctx, input.payerPartyId);
@@ -256,6 +258,7 @@ export const entries = {
       }
       if (patch.shares && patch.reapplyCategoryDefaults) throw new LedgerError("invalid_input", "Give Shares or reapply the Category defaults, not both.");
       if (patch.amountCents !== undefined) assertAmount(patch.amountCents);
+      assertText(patch.description, MAX_DESCRIPTION, "A description");
       if (patch.date !== undefined) assertDate(patch.date);
       assertMethod(patch.settlementMethod);
       if (patch.payerPartyId) requireParty(tx, ctx, patch.payerPartyId);

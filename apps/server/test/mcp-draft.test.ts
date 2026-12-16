@@ -89,6 +89,16 @@ describe("draft_expenses", () => {
     expect(text).toContain(`⚠ Possible duplicate: ${earlier.items[0].entry_id} Electric $142.37 on 2026-12-11`);
   });
 
+  it("still previews a Draft whose linked Schedule was deleted since", async () => {
+    const w = await mcpWorld();
+    const schedule = w.ui.createSchedule({ description: "Power", amountCents: 14237, payerPartyId: w.t.riverside, categoryId: w.utilities.id, dayOfMonth: 12, firstDueDate: "2026-12-12" });
+    const id = await draftOf(w, { schedule_id: schedule.id, due_date: "2026-12-12" });
+    w.ui.deleteSchedule(schedule.id);
+    const res = await w.asAvery.call("edit_draft", { entry_id: id, amount_cents: 15000 });
+    expect(res.error).toBeUndefined();
+    expect(res.preview.text).toContain('⚠ Linked to Schedule "Power", Due date 2026-12-12');
+  });
+
   it("rejects an empty batch and ids from another Household as not_found", async () => {
     const w = await mcpWorld();
     expect(await w.asAvery.call("draft_expenses", { items: [] })).toHaveProperty("error");

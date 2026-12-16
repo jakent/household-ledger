@@ -148,3 +148,30 @@ describe("GET /api/entries (search)", () => {
     expect(await res.json()).toMatchObject({ code: "invalid_input" });
   });
 });
+
+describe("text limits on the wire", () => {
+  const long = (n: number) => "x".repeat(n);
+  const fields = async (res: Response) => {
+    expect(res.status).toBe(400);
+    return (await res.json()).details.fields;
+  };
+
+  it("names description past 200 characters on an Expense, a Settlement and an edit, and takes exactly 200", async () => {
+    const { t, avery, expense } = await ledgerWorld();
+    expect((await expense(avery, { description: long(200) })).description).toHaveLength(200);
+    expect(await fields(await avery.post("/api/entries", { kind: "expense", date: "2026-12-01", amountCents: 100, payerPartyId: t.riverside, categoryId: "c", description: long(201) }))).toEqual(["description"]);
+    expect(await fields(await avery.post("/api/entries", { kind: "settlement", date: "2026-12-01", amountCents: 100, payerPartyId: t.hilltop, payeePartyId: t.riverside, description: long(201) }))).toEqual(["description"]);
+    const e = await expense(avery);
+    expect(await fields(await avery.patch(`/api/entries/${e.id}`, { description: long(201) }))).toEqual(["description"]);
+  });
+
+  it("names body or note past 2,000 characters on a Note, a Flag and its resolution", async () => {
+    const { avery, casey, expense } = await ledgerWorld();
+    const e = await expense(avery);
+    expect((await avery.post(`/api/entries/${e.id}/notes`, { body: long(2000) })).status).toBe(201);
+    expect(await fields(await avery.post(`/api/entries/${e.id}/notes`, { body: long(2001) }))).toEqual(["body"]);
+    expect(await fields(await avery.post(`/api/entries/${e.id}/flag`, { note: long(2001) }))).toEqual(["note"]);
+    expect((await avery.post(`/api/entries/${e.id}/flag`, { note: long(2000) })).status).toBe(201);
+    expect(await fields(await casey.post(`/api/entries/${e.id}/flag/resolve`, { note: long(2001) }))).toEqual(["note"]);
+  });
+});

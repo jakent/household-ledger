@@ -1,4 +1,5 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -62,9 +63,61 @@ describe("startServer", () => {
     expect(existsSync(`${f.path}-wal`)).toBe(false); // the server's connection was closed too: SQLite removes the WAL with the last one
   });
 
-  it("stops more than once without harm", async () => {
-    const server = await startServer(configFor(seededFile().path));
+  it("stops more than once without harm: the same promise, the database closed once", async () => {
+    const f = seededFile();
+    const server = await startServer(configFor(f.path));
+    const first = server.stop();
+    expect(server.stop()).toBe(first);
+    await first;
     await server.stop();
-    await server.stop();
+    expect(existsSync(`${f.path}-wal`)).toBe(false);
+  });
+
+  it("always finishes stopping: a busy keep-alive connection is told to close and a stalled one is cut at the deadline", async () => {
+    const f = seededFile();
+    const server = await startServer(configFor(f.path), { stopDeadlineMs: 150 });
+
+    // A request in flight when stop() is called: its body is still arriving.
+    const busy = connect(server.port, "127.0.0.1");
+    const seen: string[] = [];
+    busy.on("data", (d) => seen.push(d.toString()));
+    busy.on("error", () => {});
+    busy.write("POST /healthz HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\n\r\nab");
+    // A request that never finishes.
+    const stalled = connect(server.port, "127.0.0.1");
+    stalled.on("error", () => {});
+    stalled.resume();
+    const stalledClosed = new Promise<void>((r) => stalled.on("close", () => r()));
+    // Headers that never finish arriving.
+    stalled.write("GET /healthz HTTP/1.1\r\nHost: x\r\nX-Slow: ");
+    await new Promise((r) => setTimeout(r, 50));
+
+    const stopped = server.stop();
+    await new Promise((r) => setTimeout(r, 20));
+    busy.write("cd"); // the request completes while stopping
+    await expect.poll(() => seen.join("")).toContain("HTTP/1.1");
+    const ticker = setInterval(() => busy.write("GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n"), 10); // and the client keeps going
+    await stopped; // resolves only if neither connection holds it open
+    clearInterval(ticker);
+    await stalledClosed;
+    expect(seen.join("").toLowerCase()).toContain("connection: close");
+    await expect(fetch(`http://127.0.0.1:${server.port}/healthz`)).rejects.toThrow();
+    busy.destroy();
+    expect(existsSync(`${f.path}-wal`)).toBe(false);
+  });
+
+  it("a failed start writes nothing and closes the database: the port in use", async () => {
+    const f = seededFile();
+    const blocker = createServer();
+    await new Promise<void>((r) => blocker.listen(0, () => r()));
+    const port = (blocker.address() as { port: number }).port;
+    let runs = 0;
+    await expect(startServer({ ...configFor(f.path), port }, { clock: { now: () => "2026-02-11T12:00:00Z", onRun: () => void runs++ } })).rejects.toMatchObject({ code: "EADDRINUSE" });
+    blocker.close();
+    expect(runs).toBe(0);
+    const reader = openDb(f.path);
+    expect(householdDb(reader, f.householdId, { personId: f.personId, channel: "ui" }).getSchedule(f.scheduleId).expenses).toEqual([]);
+    reader.$client.close();
+    expect(existsSync(`${f.path}-wal`)).toBe(false);
   });
 });
