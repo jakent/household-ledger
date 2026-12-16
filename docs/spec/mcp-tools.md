@@ -41,7 +41,7 @@ Draft 01J…: Electric $142.37, paid by Party A (Sam), Utilities, 2026-12-12
 Warnings: Category default used; linked Schedule and Due date; a near-duplicate (another live Entry with the same amount within ±3 days).
 
 ## Errors
-`duplicate_ynab_transaction` (names the Entry), `not_a_draft`, `not_found`, `invalid_shares`, `no_shares_and_no_category`, `flag_on_draft`, `flag_already_open`, `cannot_resolve_own_flag`, `not_note_author`.
+`duplicate_ynab_transaction` (names the Entry), `not_a_draft`, `not_found`, `invalid_shares`, `no_shares_and_no_category`, `flag_on_draft`, `flag_already_open`, `cannot_resolve_own_flag`, `not_note_author`. The services add a few more (`invalid_input`, `entry_deleted`, `not_deleted`, `not_confirmed`, `wrong_kind`, `not_linked`, `schedule_due_taken`, `payer_change_needs_shares`, `actor_required`): see [ledger.md § Services](ledger.md#services-m1).
 
 ## Instructions (server `instructions`)
 A short playbook: call `get_household` first; check YNAB ids with `check_ynab_transactions` before drafting; always show the preview `text` to the Person; call `confirm` only after the Person says yes in chat; never retry a duplicate without asking the Person for a reason. The full YNAB playbook is [Agent playbook](https://github.com/jakent/household-ledger/issues/10), still open.

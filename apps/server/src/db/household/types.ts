@@ -1,0 +1,190 @@
+import type { PairBalance, ShareRule } from "@hl/shared";
+import type { StoredRule } from "../rules";
+
+export type Channel = "ui" | "mcp" | "schedule" | "import";
+export type EntryKind = "expense" | "settlement";
+export type EntryStatus = "draft" | "confirmed";
+export type SettlementMethod = "venmo" | "zelle" | "cash" | "other";
+
+/** Who is writing. `personId` is null for a Schedule posting or an import. */
+export interface Actor {
+  personId: string | null;
+  channel: Channel;
+  /** The agent's name; becomes `source_agent` on a Draft written over `mcp`. */
+  agentName?: string;
+}
+
+/** Rules for the non-paying Parties, by Party id. The payer's rule, if given, is ignored. */
+export type SharesInput = Record<string, ShareRule>;
+
+export interface ShareView {
+  partyId: string;
+  rule: StoredRule;
+  owedCents: number;
+}
+
+export interface FlagView {
+  id: string;
+  entryId: string;
+  raisedByPersonId: string;
+  raisedAt: string;
+  noteId: string;
+  resolvedByPersonId: string | null;
+  resolvedAt: string | null;
+  resolutionNoteId: string | null;
+}
+
+export interface EntryView {
+  id: string;
+  kind: EntryKind;
+  status: EntryStatus;
+  payerPartyId: string;
+  paidByPersonId: string | null;
+  payeePartyId: string | null;
+  date: string;
+  amountCents: number;
+  description: string;
+  categoryId: string | null;
+  scheduleId: string | null;
+  dueDate: string | null;
+  settlementMethod: SettlementMethod | null;
+  sourceAgent: string | null;
+  sourceChat: string | null;
+  ynabTransactionId: string | null;
+  duplicateReason: string | null;
+  sourceImport: string | null;
+  createdByPersonId: string | null;
+  createdChannel: Channel;
+  confirmedByPersonId: string | null;
+  confirmedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+  /** One row per Party for an Expense (the payer's is the remainder); none for a Settlement. */
+  shares: ShareView[];
+  openFlag: FlagView | null;
+}
+
+export interface EntrySummary {
+  id: string;
+  kind: EntryKind;
+  status: EntryStatus;
+  date: string;
+  amountCents: number;
+  description: string;
+}
+
+export interface NoteView {
+  id: string;
+  entryId: string;
+  authorPersonId: string;
+  channel: Channel;
+  /** null once deleted: the text lives on in History. */
+  body: string | null;
+  createdAt: string;
+  editedAt: string | null;
+  deletedAt: string | null;
+}
+
+export interface HistoryView {
+  id: string;
+  subjectKind: "entry" | "schedule" | "note" | "category";
+  subjectId: string;
+  action: string;
+  actorPersonId: string | null;
+  channel: Channel;
+  at: string;
+  before: unknown;
+  after: unknown;
+  reason: string | null;
+}
+
+export interface EntryDetail extends EntryView {
+  notes: NoteView[];
+  flags: FlagView[];
+  history: HistoryView[];
+}
+
+export interface CategoryView {
+  id: string;
+  name: string;
+  archivedAt: string | null;
+  /** Default rule for each Party (the payer's is ignored when an Expense is written). */
+  shares: SharesInput;
+}
+
+export interface NewExpense {
+  date: string;
+  amountCents: number;
+  description?: string;
+  payerPartyId: string;
+  paidByPersonId?: string;
+  categoryId?: string;
+  /** Omit to use the Category's defaults. */
+  shares?: SharesInput;
+  scheduleId?: string;
+  dueDate?: string;
+  sourceChat?: string;
+  ynabTransactionId?: string;
+  duplicateReason?: string;
+}
+
+export interface NewSettlement {
+  date: string;
+  amountCents: number;
+  payerPartyId: string;
+  payeePartyId: string;
+  method?: SettlementMethod;
+  description?: string;
+  sourceChat?: string;
+  ynabTransactionId?: string;
+  duplicateReason?: string;
+}
+
+/** `undefined` leaves a field alone; `null` clears an optional one. */
+export interface EntryPatch {
+  date?: string;
+  amountCents?: number;
+  description?: string;
+  payerPartyId?: string;
+  paidByPersonId?: string | null;
+  categoryId?: string | null;
+  /** Expense: replaces every Share. */
+  shares?: SharesInput;
+  /** Expense: after a payer change, take the Shares from the Category's defaults instead of `shares`. */
+  reapplyCategoryDefaults?: boolean;
+  payeePartyId?: string;
+  settlementMethod?: SettlementMethod | null;
+  sourceChat?: string | null;
+  ynabTransactionId?: string | null;
+  duplicateReason?: string;
+}
+
+export interface SearchQuery {
+  text?: string;
+  kind?: EntryKind;
+  status?: EntryStatus;
+  hasOpenFlag?: boolean;
+  hasSourceAgent?: boolean;
+  hasNotes?: boolean;
+  categoryId?: string;
+  scheduleId?: string;
+  /** Inclusive, YYYY-MM-DD. */
+  dateFrom?: string;
+  dateTo?: string;
+  includeDeleted?: boolean;
+  cursor?: string;
+  /** Default 50, at most 200. */
+  limit?: number;
+}
+
+export interface SearchResult {
+  entries: EntryView[];
+  nextCursor: string | null;
+}
+
+export interface LedgerBalance {
+  pairs: PairBalance[];
+  draftCount: number;
+  openFlagCount: number;
+}
