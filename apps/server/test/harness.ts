@@ -116,7 +116,11 @@ export function registeredRoutes(t: TestApp = makeTestApp()): string[] {
   return [...seen];
 }
 
-export const privateRoutes = () => registeredRoutes().filter((r) => !(PUBLIC_ROUTES as readonly string[]).includes(r));
+/** Session routes under /api that need a signed-in Person. */
+export const privateRoutes = () => registeredRoutes().filter((r) => !(PUBLIC_ROUTES as readonly string[]).includes(r) && !isMcpRoute(r));
+/** `/mcp` answers to bearer agent tokens only; its isolation is held by `mcp-isolation.test.ts`, per tool. */
+export const mcpRoutes = () => registeredRoutes().filter(isMcpRoute);
+const isMcpRoute = (r: string) => r.split(" ")[1]!.startsWith("/mcp");
 
 /**
  * A second Household in the same database with one Person, Drew, signed in:
