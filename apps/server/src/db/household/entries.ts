@@ -1,5 +1,5 @@
 import type { ShareRule } from "@hl/shared";
-import { and, asc, between, eq, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, asc, between, eq, inArray, isNull, like, ne, or } from "drizzle-orm";
 import { LedgerError } from "../../errors";
 import { columnsToRule, ruleToColumns } from "../rules";
 import * as t from "../schema";
@@ -7,7 +7,7 @@ import {
   assertAmount, assertDate, assertDueDateOfSchedule, inTransaction, requireActorPerson, requireCategory, requireDraftIfAgent, requireEntryRow,
   requireLiveEntryRow, refuseSourceFromUi, requireParty, requirePayingPerson, requireSchedule, requireScheduleRowAnyState, requireUsableCategory, type Ctx, type Tx,
 } from "./context";
-import { recordHistory, toHistoryView } from "./history";
+import { historyOf, recordHistory } from "./history";
 import { categoryRules, resolveOrThrow } from "./shares";
 import {
   SETTLEMENT_METHODS, type ConfirmResult, type EntryDetail, type EntryPatch, type EntrySummary, type EntryView, type HistoryView, type NewExpense,
@@ -58,14 +58,25 @@ function applyYnabRule(tx: Tx, ctx: Ctx, ynabTransactionId: string | null, dupli
   return duplicateReason.trim();
 }
 
-/** (Schedule, Due date) is unique among live Entries; say which Entry holds it rather than fail on the index. */
+/**
+ * A Schedule month is held once, as the clock and skips count it: by a live Entry linked with a Due date in that month
+ * (a Draft included) or by a `schedule_posting` row (whatever became of its Expense). Say which Entry holds it rather
+ * than fail on the unique index. `exceptEntryId` is the Entry being restored or linked, which does not hold against itself.
+ */
 function assertDueDateFree(tx: Tx, scheduleId: string | null, dueDate: string | null, exceptEntryId?: string) {
   if (!scheduleId || !dueDate) return;
+  const month = dueDate.slice(0, 7);
   const holder = tx.select().from(t.entry)
-    .where(and(eq(t.entry.scheduleId, scheduleId), eq(t.entry.dueDate, dueDate), isNull(t.entry.deletedAt), exceptEntryId ? ne(t.entry.id, exceptEntryId) : undefined))
+    .where(and(eq(t.entry.scheduleId, scheduleId), like(t.entry.dueDate, `${month}-%`), isNull(t.entry.deletedAt), exceptEntryId ? ne(t.entry.id, exceptEntryId) : undefined))
     .get();
   if (holder) {
-    throw new LedgerError("schedule_due_taken", `Entry ${holder.id} already covers that Due date of the Schedule.`, { entry: toSummary(holder) });
+    throw new LedgerError("schedule_due_taken", `Entry ${holder.id} already covers that month of the Schedule.`, { entry: toSummary(holder) });
+  }
+  const posted = tx.select().from(t.schedulePosting)
+    .where(and(eq(t.schedulePosting.scheduleId, scheduleId), eq(t.schedulePosting.month, month)))
+    .get();
+  if (posted && posted.entryId !== exceptEntryId) {
+    throw new LedgerError("schedule_due_taken", `The clock already posted ${month} for this Schedule.`, { scheduleId, dueDate });
   }
 }
 
@@ -124,20 +135,6 @@ function changeEntry(tx: Tx, ctx: Ctx, id: string, action: Action, mutate: (at: 
 }
 
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-
-/** History rows of one subject; an Entry's include those of its Notes. */
-export function historyOf(tx: Tx, ctx: Ctx, kind: "entry" | "category" | "schedule", id: string): HistoryView[] {
-  const noteIds = kind === "entry" ? tx.select({ id: t.note.id }).from(t.note).where(eq(t.note.entryId, id)).all().map((n) => n.id) : [];
-  return tx.select().from(t.history)
-    .where(and(
-      eq(t.history.householdId, ctx.householdId),
-      or(
-        and(eq(t.history.subjectKind, kind), eq(t.history.subjectId, id)),
-        noteIds.length ? and(eq(t.history.subjectKind, "note"), inArray(t.history.subjectId, noteIds)) : undefined,
-      ),
-    ))
-    .orderBy(asc(t.history.at), asc(t.history.id)).all().map(toHistoryView);
-}
 
 /**
  * Writes an Expense and its History inside the caller's transaction: the one way an

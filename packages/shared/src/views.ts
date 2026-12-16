@@ -2,7 +2,7 @@
 import type { PairBalance } from "./balance";
 import { SETTLEMENT_METHODS } from "./api";
 import type { ShareRule } from "./shares";
-
+import type { EndCondition, Posting, Remaining } from "./schedule-plan";
 export const CHANNELS = ["ui", "mcp", "schedule", "import"] as const;
 export type Channel = (typeof CHANNELS)[number];
 export type EntryKind = "expense" | "settlement";
@@ -160,4 +160,46 @@ export interface HouseholdWithCategories extends HouseholdView {
 export interface MeView {
   person: { id: string; householdId: string; partyId: string; displayName: string };
   household: { id: string; name: string; timeZone: string };
+}
+
+/** A Schedule as stored (and as History snapshots it): no derived values. */
+export interface ScheduleSnapshot {
+  id: string;
+  description: string;
+  amountCents: number;
+  payerPartyId: string;
+  categoryId: string;
+  dayOfMonth: number;
+  firstDueDate: string;
+  /** The earliest Due date the clock may post (docs/spec/schedules.md § post_from). */
+  postFrom: string;
+  end: EndCondition;
+  pausedAt: string | null;
+  /** Skipped Due dates, oldest first. */
+  skips: string[];
+  /** Rules for the non-paying Parties, by Party id. */
+  shares: SharesInput;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+/** A Schedule with everything derived from it and its linked Expenses. */
+export interface ScheduleView extends ScheduleSnapshot {
+  /** Sum of the confirmed, non-deleted linked Expenses as they now stand. */
+  paidSoFarCents: number;
+  ended: boolean;
+  /** The next Due date to post and its amount; null when paused or Ended. */
+  next: Posting | null;
+  remaining: Remaining;
+  projectedLastDate: string | null;
+  /** Why the next posting cannot be written, if it cannot (its Shares no longer resolve for its amount); null when it can. */
+  blockedReason: "invalid_shares" | null;
+  /** Every live Expense linked to the Schedule, oldest first. */
+  expenses: EntrySummary[];
+}
+
+/** `GET /api/schedules/:id`: the view and the Schedule's History, oldest first. */
+export interface ScheduleDetail extends ScheduleView {
+  history: HistoryView[];
 }

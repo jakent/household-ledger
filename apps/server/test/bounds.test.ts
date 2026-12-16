@@ -66,3 +66,14 @@ describe("search and balance", () => {
     expect(refusal(() => w.avery.getBalance({ assumeConfirmed: ids(200) })).code).toBe("not_found");
   });
 });
+
+describe("Schedule end conditions", () => {
+  it("a count end is 1 to 1,200 and a total end is 1 to 100,000,000,000 cents", () => {
+    const { w, cat } = setup();
+    const base = { description: "Rent", amountCents: 1000, payerPartyId: w.riverside, categoryId: cat.id, dayOfMonth: 1, firstDueDate: "2026-02-01" };
+    expect(w.avery.createSchedule({ ...base, end: { kind: "count", count: 1200 } }).end).toEqual({ kind: "count", count: 1200 });
+    expect(refusal(() => w.avery.createSchedule({ ...base, end: { kind: "count", count: 1201 } })).code).toBe("invalid_input");
+    expect(w.avery.createSchedule({ ...base, end: { kind: "total", totalCents: MAX } }).end).toEqual({ kind: "total", totalCents: MAX });
+    expect(refusal(() => w.avery.createSchedule({ ...base, end: { kind: "total", totalCents: MAX + 1 } })).code).toBe("invalid_input");
+  });
+});

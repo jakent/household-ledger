@@ -6,3 +6,5 @@ export const MAX_AMOUNT_CENTS = 100_000_000_000;
 export const MAX_FRACTION_TERM = 1_000_000;
 /** Most Entries a search returns, and most ids a request may name. */
 export const MAX_PAGE = 200;
+/** The most Expenses a count end condition may name (a century of months). */
+export const MAX_END_COUNT = 1200;

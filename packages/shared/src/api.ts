@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import { isDate } from "./due-dates";
-import { MAX_AMOUNT_CENTS, MAX_FRACTION_TERM, MAX_PAGE } from "./limits";
+import { MAX_AMOUNT_CENTS, MAX_END_COUNT, MAX_FRACTION_TERM, MAX_PAGE } from "./limits";
 
 const id = z.string().min(1);
 /** An Entry's amount: positive, within the limit. */
@@ -97,6 +97,41 @@ export const EntryPatch = z.strictObject({
 export const ConfirmEntries = z.strictObject({ ids: z.array(id).min(1).max(MAX_PAGE) });
 export const RestoreEntry = z.strictObject({ duplicateReason: text.optional() });
 export const LinkSchedule = z.strictObject({ scheduleId: id, dueDate: date.optional() });
+
+// Schedules
+export const EndConditionInput = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("none") }),
+  z.strictObject({ kind: z.literal("count"), count: z.number().int().min(1).max(MAX_END_COUNT) }),
+  z.strictObject({ kind: z.literal("date"), date }),
+  z.strictObject({ kind: z.literal("total"), totalCents: cents }),
+]);
+const scheduleDescription = z.string().trim().min(1);
+const dayOfMonth = z.number().int().min(1).max(28);
+export const NewSchedule = z.strictObject({
+  description: scheduleDescription,
+  amountCents: cents,
+  payerPartyId: id,
+  categoryId: id,
+  dayOfMonth,
+  /** On `dayOfMonth`; a date in the past is caught up by the clock. */
+  firstDueDate: date,
+  /** Omit to use the Category's defaults. */
+  shares: SharesBody.optional(),
+  end: EndConditionInput.optional(),
+});
+/** An absent field is left alone. */
+export const SchedulePatch = z.strictObject({
+  description: scheduleDescription.optional(),
+  amountCents: cents.optional(),
+  payerPartyId: id.optional(),
+  categoryId: id.optional(),
+  dayOfMonth: dayOfMonth.optional(),
+  /** Replaces every rule. A payer change needs it. */
+  shares: SharesBody.optional(),
+  /** `{kind: "none"}` removes the end condition. */
+  end: EndConditionInput.optional(),
+});
+export const DueDateBody = z.strictObject({ dueDate: date });
 
 // Notes and Flags
 export const NoteBody = z.strictObject({ body: text });

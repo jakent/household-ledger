@@ -8,7 +8,7 @@ import type { Db } from "./db/client";
 const NOW = Date.UTC(2026, 0, 31, 12, 0, 0);
 const half: ShareRule = { rule: "fraction", numerator: 1, denominator: 2 };
 
-/** Seeds a made-up Household: two Parties, three People, two Categories, a few Entries. Never real data. */
+/** Seeds a made-up Household: two Parties, three People, two Categories, a few Entries and three Schedules. Never real data. */
 export function seedHousehold(db: Db) {
   const created = createHousehold(db, {
     name: "Seed Household",
@@ -40,6 +40,11 @@ export function seedHousehold(db: Db) {
   casey.createExpense({ date: "2026-01-22", description: "Groceries", amountCents: 3105, payerPartyId: hilltop, paidByPersonId: person("Casey"), categoryId: groceries.id });
   asAgent("Avery", "seed-agent").createExpense({ date: "2026-01-29", description: "Groceries (draft from an agent)", amountCents: 2000, payerPartyId: riverside, paidByPersonId: person("Avery"), categoryId: groceries.id });
   casey.createSettlement({ date: "2026-01-30", description: "Venmo", amountCents: 5000, payerPartyId: hilltop, payeePartyId: riverside, method: "venmo" });
+
+  // One Schedule of each end kind, all still to come, so the UI has something to show.
+  avery.createSchedule({ description: "Internet", amountCents: 7999, payerPartyId: riverside, categoryId: groceries.id, dayOfMonth: 5, firstDueDate: "2026-02-05" });
+  avery.createSchedule({ description: "Cleaning service (six visits)", amountCents: 12000, payerPartyId: riverside, categoryId: cleaning.id, dayOfMonth: 15, firstDueDate: "2026-02-15", end: { kind: "count", count: 6 } });
+  casey.createSchedule({ description: "Furniture repayment", amountCents: 25000, payerPartyId: hilltop, categoryId: groceries.id, dayOfMonth: 1, firstDueDate: "2026-03-01", end: { kind: "total", totalCents: 90000 } });
 
   return { householdId, parties: { riverside, hilltop } };
 }
