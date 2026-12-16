@@ -109,9 +109,9 @@ describe("deleting and restoring", () => {
 
   it("refuses a restore whose YNAB id was taken meanwhile", () => {
     const { w, base } = setup();
-    const e = w.avery.createExpense({ ...base, ynabTransactionId: "y1" });
+    const e = w.importer.createExpense({ ...base, ynabTransactionId: "y1" });
     w.avery.deleteEntry(e.id);
-    w.avery.createExpense({ ...base, ynabTransactionId: "y1" });
+    w.importer.createExpense({ ...base, ynabTransactionId: "y1" });
     expect(refusal(() => w.avery.restoreEntry(e.id)).code).toBe("duplicate_ynab_transaction");
   });
 });
@@ -164,11 +164,11 @@ describe("the paying Person", () => {
 describe("inputs that would hit a database check", () => {
   it("treats a blank YNAB id as none", () => {
     const { w, base } = setup();
-    const e = w.avery.createExpense({ ...base, ynabTransactionId: "   " });
+    const e = w.importer.createExpense({ ...base, ynabTransactionId: "   " });
     expect(e.ynabTransactionId).toBeNull();
-    w.avery.createExpense({ ...base, ynabTransactionId: "y1" });
-    expect(w.avery.editEntry(e.id, { ynabTransactionId: " " }).ynabTransactionId).toBeNull();
-    expect(w.avery.createSettlement({ date: "2026-01-30", amountCents: 100, payerPartyId: w.hilltop, payeePartyId: w.riverside, ynabTransactionId: "" }).ynabTransactionId).toBeNull();
+    w.importer.createExpense({ ...base, ynabTransactionId: "y1" });
+    expect(w.importer.editEntry(e.id, { ynabTransactionId: " " }).ynabTransactionId).toBeNull();
+    expect(w.importer.createSettlement({ date: "2026-01-30", amountCents: 100, payerPartyId: w.hilltop, payeePartyId: w.riverside, ynabTransactionId: "" }).ynabTransactionId).toBeNull();
   });
 
   it("refuses an unknown settlement method as invalid_input", () => {
@@ -240,9 +240,9 @@ describe("restoring over a conflict", () => {
 
   it("can override a YNAB duplicate with a reason, recorded in History", () => {
     const { w, base } = setup();
-    const e = w.avery.createExpense({ ...base, ynabTransactionId: "y1" });
+    const e = w.importer.createExpense({ ...base, ynabTransactionId: "y1" });
     w.avery.deleteEntry(e.id);
-    w.avery.createExpense({ ...base, ynabTransactionId: "y1" });
+    w.importer.createExpense({ ...base, ynabTransactionId: "y1" });
     const restored = w.avery.restoreEntry(e.id, { duplicateReason: "two charges" });
     expect(restored).toMatchObject({ deletedAt: null, duplicateReason: "two charges" });
     expect(w.avery.getHistory({ kind: "entry", id: e.id }).at(-1)).toMatchObject({ action: "restore", reason: "two charges" });

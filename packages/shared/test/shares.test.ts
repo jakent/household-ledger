@@ -122,3 +122,11 @@ describe("resolveShares", () => {
     expect(owed(r)).toEqual({ a: 333, b: 335, c: 333 });
   });
 });
+
+describe("limits", () => {
+  const parties = ["a", "b"];
+  it("an amount over 100,000,000,000 cents is invalid_amount", () => {
+    expect(resolveShares({ amountCents: 100_000_000_001, payerPartyId: "a", partyIds: parties, rules: { b: half } })).toEqual({ ok: false, error: { code: "invalid_amount" } });
+    expect(resolveShares({ amountCents: 100_000_000_000, payerPartyId: "a", partyIds: parties, rules: { b: half } }).ok).toBe(true);
+  });
+});

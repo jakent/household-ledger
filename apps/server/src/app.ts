@@ -5,12 +5,14 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
-import { createAuth, type Identity } from "./auth";
+import type { MeView } from "@hl/shared";import { createAuth, type Identity } from "./auth";
 import type { Config } from "./config";
 import type { Db } from "./db/client";
 import { householdDb, type HouseholdDb } from "./db/household";
 import { LedgerError } from "./errors";
 import { accountRoutes } from "./http/account";
+import { householdRoutes } from "./http/household";
+import { ledgerRoutes } from "./http/ledger";
 import { toHttpError } from "./http/errors";
 
 const SESSION_COOKIE = "hl_session";
@@ -155,11 +157,15 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
   api.get("/me", (c) => {
     const { person } = c.get("session")!;
     const h = accounts.household(person.householdId)!;
-    return c.json({ person, household: { id: h.id, name: h.name, timeZone: h.timeZone } });
+    const me: MeView = { person, household: { id: h.id, name: h.name, timeZone: h.timeZone } };
+    return c.json(me);
   });
 
   api.get("/account/household", (c) => c.json(accounts.household(c.get("session")!.person.householdId)));
   api.route("/account", accountRoutes(accounts, { clearSession: (c) => deleteCookie(c, SESSION_COOKIE, { path: "/", secure: config.secureCookies }) }));
+
+  api.route("/", householdRoutes(accounts));
+  api.route("/", ledgerRoutes());
 
   api.all("*", () => {
     throw new LedgerError("not_found", "No such route.");
@@ -170,6 +176,7 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
   if (config.webDist) {
     const root = resolve(config.webDist);
     const indexHtml = readFileSync(join(root, "index.html"), "utf8");
+    // NOTE: this refuses every dot-segment, so `/.well-known/*` (OAuth metadata, M3+) must be explicitly allowed here when OAuth arrives.
     // Never serve a dotfile (.env, .git/…), however its name is escaped; and never answer one with the index.html fallback.
     app.use("*", async (c, next) => {
       let path: string;

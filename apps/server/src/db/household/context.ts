@@ -1,4 +1,4 @@
-import { isDueDate } from "@hl/shared";
+import { isDate, isDueDate, MAX_AMOUNT_CENTS } from "@hl/shared";
 import { and, eq } from "drizzle-orm";
 import { LedgerError } from "../../errors";
 import type { Db } from "../client";
@@ -125,15 +125,13 @@ export function requireDraftIfAgent(ctx: Ctx, status: "draft" | "confirmed") {
 }
 
 export function assertAmount(amountCents: number) {
-  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
-    throw new LedgerError("invalid_input", "The amount must be a positive whole number of cents.");
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > MAX_AMOUNT_CENTS) {
+    throw new LedgerError("invalid_input", `The amount must be a whole number of cents from 1 to ${MAX_AMOUNT_CENTS}.`);
   }
 }
 
 export function assertDate(date: string, field = "date") {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  const d = m ? new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!)) : null;
-  if (!m || !d || d.toISOString().slice(0, 10) !== date) {
+  if (!isDate(date)) {
     throw new LedgerError("invalid_input", `${field} must be a real date written YYYY-MM-DD.`);
   }
 }
@@ -145,4 +143,11 @@ export function assertDueDateOfSchedule(schedule: typeof t.schedule.$inferSelect
       scheduleId: schedule.id, dueDate,
     });
   }
+}
+
+/** A Person's own entries have no Source (GLOSSARY): the UI may not write these, whatever adapter it comes through. */
+export function refuseSourceFromUi(ctx: Ctx, input: { sourceChat?: unknown; ynabTransactionId?: unknown; duplicateReason?: unknown }) {
+  if (ctx.actor.channel !== "ui") return;
+  const given = (["sourceChat", "ynabTransactionId", "duplicateReason"] as const).filter((k) => input[k] !== undefined);
+  if (given.length) throw new LedgerError("invalid_input", `An Entry written by a Person has no Source: ${given.join(", ")} not allowed.`, { fields: given });
 }

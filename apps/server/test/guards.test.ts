@@ -112,7 +112,7 @@ describe("the sign counter", () => {
     const { key } = await firstPerson(t);
     expect((await signIn(new Browser(t.app), key)).status).toBe(200);
     expect((await signIn(new Browser(t.app), key)).status).toBe(200);
-    key.rewindCounterTo(0);
+    key.rewindCounterTo(1); // the replay carries 2, below the stored 3
     expect((await signIn(new Browser(t.app), key)).status).toBe(401);
   });
 });
