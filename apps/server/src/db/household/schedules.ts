@@ -74,9 +74,13 @@ export function scheduleSnapshot(tx: Tx, row: ScheduleRow): ScheduleSnapshot {
   };
 }
 
-export const factsOf = (s: ScheduleSnapshot): ScheduleFacts => ({
+/** The months (YYYY-MM) the clock has posted for a Schedule, whatever became of the Expense. */
+export const postedMonths = (tx: Tx, scheduleId: string): string[] =>
+  tx.select({ month: t.schedulePosting.month }).from(t.schedulePosting).where(eq(t.schedulePosting.scheduleId, scheduleId)).all().map((r) => r.month);
+
+export const factsOf = (tx: Tx, s: ScheduleSnapshot): ScheduleFacts => ({
   firstDueDate: s.firstDueDate, dayOfMonth: s.dayOfMonth, amountCents: s.amountCents, postFrom: s.postFrom,
-  end: s.end, paused: s.pausedAt !== null, skips: s.skips,
+  end: s.end, paused: s.pausedAt !== null, skips: s.skips, postedMonths: postedMonths(tx, s.id),
 });
 
 /** The live Expenses linked to a Schedule, oldest first. */
@@ -98,7 +102,7 @@ export function householdToday(tx: Tx, ctx: Ctx, at = ctx.now()): string {
 function scheduleView(tx: Tx, ctx: Ctx, row: ScheduleRow): ScheduleView {
   const snapshot = scheduleSnapshot(tx, row);
   const linked = linkedExpenses(tx, row.id);
-  const derived = describeSchedule(factsOf(snapshot), linkedFacts(linked), householdToday(tx, ctx));
+  const derived = describeSchedule(factsOf(tx, snapshot), linkedFacts(linked), householdToday(tx, ctx));
   return { ...snapshot, ...derived, blockedReason: blockedReason(tx, ctx, snapshot, derived.next?.amountCents ?? null), expenses: linked.map(toSummary) };
 }
 
@@ -114,10 +118,6 @@ const sameEnd = (a: EndCondition, b: EndCondition) => {
   const y = endToColumns(b);
   return x.endKind === y.endKind && x.endCount === y.endCount && x.endDate === y.endDate && x.endTotalCents === y.endTotalCents;
 };
-
-/** The latest Due date any live linked Entry (a Draft included) holds, or null if none does. */
-const latestHeldDue = (linked: ReturnType<typeof linkedExpenses>) =>
-  linked.reduce<string | null>((latest, e) => (e.dueDate !== null && (latest === null || e.dueDate > latest) ? e.dueDate : latest), null);
 
 function insertShares(tx: Tx, scheduleId: string, rules: SharesInput) {
   tx.delete(t.scheduleShare).where(eq(t.scheduleShare.scheduleId, scheduleId)).run();
@@ -214,9 +214,10 @@ export const schedules = {
       if (Object.keys(set).length === 0 && !sharesChanged) return scheduleView(tx, ctx, row);
 
       const linked = linkedExpenses(tx, id);
-      const endedBefore = describeSchedule(factsOf(current), linkedFacts(linked), today).ended;
+      const endedBefore = describeSchedule(factsOf(tx, current), linkedFacts(linked), today).ended;
       const futureOnly = set.amountCents !== undefined || set.payerPartyId !== undefined || set.categoryId !== undefined || set.dayOfMonth !== undefined || sharesChanged;
-      const postFrom = nextPostFrom({ kind: "edit", futureOnly, endChanged, endedBefore }, { firstDueDate: row.firstDueDate, dayOfMonth: day, postFrom: row.postFrom, latestHeldDue: latestHeldDue(linked) }, today);
+      const hasPosted = postedMonths(tx, id).length > 0 || linked.some((e) => e.dueDate !== null);
+      const postFrom = nextPostFrom({ kind: "edit", futureOnly, endChanged, endedBefore, hasPosted }, { firstDueDate: row.firstDueDate, dayOfMonth: day, postFrom: row.postFrom }, today);
       if (postFrom !== row.postFrom) set.postFrom = postFrom;
 
       return changeSchedule(tx, ctx, id, "edit", (at) => {
@@ -248,7 +249,7 @@ export const schedules = {
       requireUi(ctx);
       const row = requireSchedule(tx, ctx, id);
       if (!row.pausedAt) return scheduleView(tx, ctx, row);
-      const postFrom = nextPostFrom({ kind: "resume" }, { ...row, latestHeldDue: null }, householdToday(tx, ctx));
+      const postFrom = nextPostFrom({ kind: "resume" }, row, householdToday(tx, ctx));
       return changeSchedule(tx, ctx, id, "resume", (at) => {
         tx.update(t.schedule).set({ pausedAt: null, postFrom, updatedAt: at }).where(eq(t.schedule.id, id)).run();
       });
@@ -260,8 +261,10 @@ export const schedules = {
       requireUi(ctx);
       const row = requireSchedule(tx, ctx, id);
       assertDueDate(row, dueDate);
-      const held = tx.select().from(t.entry).where(and(eq(t.entry.scheduleId, id), eq(t.entry.dueDate, dueDate), isNull(t.entry.deletedAt))).get();
-      if (held) throw new LedgerError("schedule_due_taken", `Entry ${held.id} already covers that Due date.`, { entry: toSummary(held) });
+      const month = dueDate.slice(0, 7);
+      const held = linkedExpenses(tx, id).find((e) => e.dueDate?.slice(0, 7) === month);
+      if (held) throw new LedgerError("schedule_due_taken", `Entry ${held.id} already covers that month of the Schedule.`, { entry: toSummary(held) });
+      if (postedMonths(tx, id).includes(month)) throw new LedgerError("schedule_due_taken", `The clock already posted ${month} for this Schedule.`, { scheduleId: id, dueDate });
       if (scheduleSnapshot(tx, row).skips.includes(dueDate)) return scheduleView(tx, ctx, row);
       return changeSchedule(tx, ctx, id, "skip", (at) => {
         tx.insert(t.scheduleSkip).values({ scheduleId: id, dueDate }).run();
@@ -310,50 +313,20 @@ export function trackEnded<T>(tx: Tx, ctx: Ctx, scheduleIds: (string | null)[], 
   const ended = (id: string) => {
     const row = tx.select().from(t.schedule).where(eq(t.schedule.id, id)).get();
     if (!row || row.deletedAt) return null;
-    return describeSchedule(factsOf(scheduleSnapshot(tx, row)), linkedFacts(linkedExpenses(tx, id)), householdToday(tx, ctx)).ended;
+    return describeSchedule(factsOf(tx, scheduleSnapshot(tx, row)), linkedFacts(linkedExpenses(tx, id)), householdToday(tx, ctx)).ended;
   };
   const before = ids.map(ended);
   const result = write();
   ids.forEach((id, i) => {
     if (before[i] !== true || ended(id) !== false) return;
     const row = requireScheduleRowAnyState(tx, ctx, id);
-    const postFrom = nextPostFrom({ kind: "unended" }, { ...row, latestHeldDue: null }, householdToday(tx, ctx));
+    const postFrom = nextPostFrom({ kind: "unended" }, row, householdToday(tx, ctx));
     if (postFrom === row.postFrom) return;
     changeSchedule(tx, ctx, id, "edit", (at) => {
       tx.update(t.schedule).set({ postFrom, updatedAt: at }).where(eq(t.schedule.id, id)).run();
     });
   });
   return result;
-}
-
-/** Only an Expense the Schedule itself created (always confirmed) can leave a removed posting behind: never a Draft or a manual Expense. */
-const isPosting = (e: { createdChannel: string }) => e.createdChannel === "schedule";
-
-type Posting = { scheduleId: string | null; dueDate: string | null; createdChannel: string };
-
-/** A posting that is deleted, unlinked or re-linked to another Schedule leaves its Due date skipped, so the clock does not post it again. */
-export function holdDueDate(tx: Tx, ctx: Ctx, entry: Posting) {
-  const { scheduleId, dueDate } = entry;
-  if (!scheduleId || !dueDate || !isPosting(entry)) return;
-  const row = tx.select().from(t.schedule).where(eq(t.schedule.id, scheduleId)).get();
-  if (!row || row.deletedAt) return;
-  if (tx.select().from(t.scheduleSkip).where(and(eq(t.scheduleSkip.scheduleId, scheduleId), eq(t.scheduleSkip.dueDate, dueDate))).get()) return;
-  changeSchedule(tx, ctx, scheduleId, "skip", (at) => {
-    tx.insert(t.scheduleSkip).values({ scheduleId, dueDate }).run();
-    tx.update(t.schedule).set({ updatedAt: at }).where(eq(t.schedule.id, scheduleId)).run();
-  });
-}
-
-/** The reverse of `holdDueDate`: a posting restored or linked again takes its Due date back. */
-export function releaseDueDate(tx: Tx, ctx: Ctx, entry: Posting, scheduleId: string | null, dueDate: string | null) {
-  if (!scheduleId || !dueDate || !isPosting(entry)) return;
-  const row = tx.select().from(t.schedule).where(eq(t.schedule.id, scheduleId)).get();
-  if (!row || row.deletedAt) return;
-  if (!tx.select().from(t.scheduleSkip).where(and(eq(t.scheduleSkip.scheduleId, scheduleId), eq(t.scheduleSkip.dueDate, dueDate))).get()) return;
-  changeSchedule(tx, ctx, scheduleId, "edit", (at) => {
-    tx.delete(t.scheduleSkip).where(and(eq(t.scheduleSkip.scheduleId, scheduleId), eq(t.scheduleSkip.dueDate, dueDate))).run();
-    tx.update(t.schedule).set({ updatedAt: at }).where(eq(t.schedule.id, scheduleId)).run();
-  });
 }
 
 const sortedRules = (rules: SharesInput) => Object.entries(rules).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, ruleToColumns(v)]);

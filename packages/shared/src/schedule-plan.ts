@@ -17,8 +17,10 @@ export interface ScheduleFacts extends DueRule {
   postFrom: string;
   end: EndCondition;
   paused: boolean;
-  /** Skipped Due dates. */
+  /** Skipped Due dates (set by a Person only). */
   skips: string[];
+  /** Months (YYYY-MM) the clock has posted, even if the Expense was since deleted or moved. */
+  postedMonths: string[];
 }
 
 /** A live (not deleted) Expense linked to the Schedule, with or without a Due date. */
@@ -63,14 +65,15 @@ function pendingTotals(entries: LinkedEntry[]) {
 
 /** Postings still to come, oldest first, as if each were posted in turn; ends where the end condition does. */
 function* upcoming(s: ScheduleFacts, entries: LinkedEntry[]): Generator<Posting> {
-  const held = new Set(entries.flatMap((e) => (e.dueDate ? [e.dueDate] : [])));
+  // A month is taken once the clock has posted it or a live linked Entry (a Draft too) holds a Due date in it.
+  const taken = new Set([...s.postedMonths, ...entries.flatMap((e) => (e.dueDate ? [e.dueDate.slice(0, 7)] : []))]);
   const skipped = new Set(s.skips);
   let { count, paid } = pendingTotals(entries);
   for (const dueDate of dueDatesFrom(s, s.postFrom)) {
     if (s.end.kind === "count" && count >= s.end.count) return;
     if (s.end.kind === "total" && paid >= s.end.totalCents) return;
     if (s.end.kind === "date" && dueDate > s.end.date) return;
-    if (held.has(dueDate) || skipped.has(dueDate)) continue;
+    if (taken.has(dueDate.slice(0, 7)) || skipped.has(dueDate)) continue;
     const amountCents = s.end.kind === "total" ? Math.min(s.amountCents, s.end.totalCents - paid) : s.amountCents;
     yield { dueDate, amountCents };
     count += 1;
@@ -133,18 +136,19 @@ export type PostFromChange =
       futureOnly: boolean;
       endChanged: boolean;
       endedBefore: boolean;
+      /** The clock has posted a month, or a live linked Entry holds a Due date. */
+      hasPosted: boolean;
     };
 
 /**
  * The `post_from` after a change: the earliest Due date the clock may post.
  * It never moves backwards, on any branch, so a change never back-dates
- * postings. A Schedule that has not posted anything yet keeps its catch-up
- * (`latestHeldDue` null: no live linked Entry holds a Due date). Once one does,
- * a change to future postings starts at the first Due date after today that
- * is also in a month after the latest held Due date, so a day change never
- * posts a month twice.
+ * postings. A change to future postings starts at the first Due date after
+ * today, once the Schedule has posted something (fixing a typo before the
+ * first posting keeps the catch-up). It cannot post a month twice: the clock
+ * records each month it posts, and `postable` leaves a recorded month alone.
  */
-export function nextPostFrom(change: PostFromChange, s: DueRule & { postFrom: string; latestHeldDue: string | null }, today: string): string {
+export function nextPostFrom(change: PostFromChange, s: DueRule & { postFrom: string }, today: string): string {
   const later = (a: string, b: string) => (a > b ? a : b);
   switch (change.kind) {
     case "resume":
@@ -153,12 +157,7 @@ export function nextPostFrom(change: PostFromChange, s: DueRule & { postFrom: st
       return later(s.postFrom, firstDueAfter(s, today));
     case "edit": {
       const unending = change.endChanged && change.endedBefore;
-      if (unending) return later(s.postFrom, firstDueAfter(s, today));
-      if (change.futureOnly && s.latestHeldDue !== null) {
-        // Due dates fall on days 1 to 28, so the 28th of the held month is "after that month's Due date".
-        const monthEnd = `${s.latestHeldDue.slice(0, 7)}-28`;
-        return later(s.postFrom, firstDueAfter(s, later(today, monthEnd)));
-      }
+      if (unending || (change.futureOnly && change.hasPosted)) return later(s.postFrom, firstDueAfter(s, today));
       return s.postFrom;
     }
   }

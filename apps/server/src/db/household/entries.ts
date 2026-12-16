@@ -13,7 +13,7 @@ import {
   SETTLEMENT_METHODS, type EntryDetail, type EntryPatch, type EntrySummary, type EntryView, type HistoryView, type NewExpense,
   type NewSettlement, type SettlementMethod, type ShareView, type SharesInput,
 } from "./types";
-import { holdDueDate, releaseDueDate, trackEnded } from "./schedules";
+import { trackEnded } from "./schedules";
 import { loadEntryView, toFlagView, toNoteView, toSummary } from "./views";
 
 type Action = (typeof t.history.$inferInsert)["action"];
@@ -353,7 +353,6 @@ export const entries = {
       requireDraftIfAgent(ctx, row.status);
       if (row.status !== "confirmed") throw new LedgerError("not_confirmed", `Entry ${id} is a Draft; discard it instead.`);
       const deleted = softDelete(tx, ctx, id, "delete");
-      holdDueDate(tx, ctx, row);
       return deleted;
     })),
 
@@ -369,7 +368,6 @@ export const entries = {
       const restored = changeEntry(tx, ctx, id, "restore", (at) => {
         tx.update(t.entry).set({ deletedAt: null, updatedAt: at, ...(reason ? { duplicateReason: reason } : {}) }).where(eq(t.entry.id, id)).run();
       }, reason);
-      releaseDueDate(tx, ctx, row, row.scheduleId, row.dueDate);
       return restored;
     })),
 
@@ -388,9 +386,6 @@ export const entries = {
       const linked = changeEntry(tx, ctx, id, "link", (at) => {
         tx.update(t.entry).set({ scheduleId, dueDate: dueDate ?? null, updatedAt: at }).where(eq(t.entry.id, id)).run();
       });
-      // Moving to a different Schedule leaves the old Due date skipped, like an unlink; staying on the same Schedule never does.
-      if (row.scheduleId !== scheduleId) holdDueDate(tx, ctx, row);
-      releaseDueDate(tx, ctx, row, scheduleId, dueDate ?? null);
       return linked;
     })),
 
@@ -402,7 +397,6 @@ export const entries = {
       const unlinked = changeEntry(tx, ctx, id, "unlink", (at) => {
         tx.update(t.entry).set({ scheduleId: null, dueDate: null, updatedAt: at }).where(eq(t.entry.id, id)).run();
       });
-      holdDueDate(tx, ctx, row);
       return unlinked;
     })),
 };

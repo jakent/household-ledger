@@ -3,7 +3,7 @@ import { describeSchedule, nextPostFrom, postable, type LinkedEntry, type Schedu
 
 const monthly: ScheduleFacts = {
   firstDueDate: "2026-01-10", dayOfMonth: 10, postFrom: "2026-01-10", amountCents: 300,
-  end: { kind: "none" }, paused: false, skips: [],
+  end: { kind: "none" }, paused: false, skips: [], postedMonths: [],
 };
 const posted = (dueDate: string, amountCents = 300): LinkedEntry => ({ dueDate, status: "confirmed", amountCents });
 const dates = (p: { dueDate: string }[]) => p.map((x) => x.dueDate);
@@ -21,6 +21,13 @@ describe("postable", () => {
   it("leaves out dates held by a live Entry, a Draft included", () => {
     const draft: LinkedEntry = { dueDate: "2026-02-10", status: "draft", amountCents: 300 };
     expect(dates(postable(monthly, [posted("2026-01-10"), draft], "2026-03-10"))).toEqual(["2026-03-10"]);
+  });
+  it("leaves out a month held by a live Entry whatever its Due date's day", () => {
+    const held: LinkedEntry = { dueDate: "2026-02-20", status: "confirmed", amountCents: 300 };
+    expect(dates(postable(monthly, [held], "2026-03-10"))).toEqual(["2026-01-10", "2026-03-10"]);
+  });
+  it("leaves out a month the clock has posted, though its Expense is gone", () => {
+    expect(dates(postable({ ...monthly, postedMonths: ["2026-02"] }, [], "2026-03-10"))).toEqual(["2026-01-10", "2026-03-10"]);
   });
   it("leaves out skipped dates and dates before post_from", () => {
     const s = { ...monthly, postFrom: "2026-02-10", skips: ["2026-03-10"] };
@@ -120,35 +127,28 @@ describe("describeSchedule", () => {
 });
 
 describe("nextPostFrom", () => {
-  const rule = { firstDueDate: "2026-01-10", dayOfMonth: 10, postFrom: "2026-01-10", latestHeldDue: "2026-03-10" as string | null };
-  const edit = { kind: "edit", futureOnly: true, endChanged: false, endedBefore: false } as const;
-  it("moves past today when a future-only field changed and an Entry already holds a Due date", () => {
+  const rule = { firstDueDate: "2026-01-10", dayOfMonth: 10, postFrom: "2026-01-10" };
+  const edit = { kind: "edit", futureOnly: true, endChanged: false, endedBefore: false, hasPosted: true } as const;
+  it("moves past today when a future-only field changed and something has posted", () => {
     expect(nextPostFrom(edit, rule, "2026-03-15")).toBe("2026-04-10");
     expect(nextPostFrom(edit, rule, "2026-03-10")).toBe("2026-04-10");
   });
-  it("a day change never posts a month twice: it starts in the month after the latest held Due date", () => {
-    // March 10 is held, so a new day 20 starts in April, not March 20.
-    expect(nextPostFrom(edit, { ...rule, dayOfMonth: 20 }, "2026-03-15")).toBe("2026-04-20");
-    // February 10 posted, day changes on Feb 11: next is March 20.
-    expect(nextPostFrom(edit, { ...rule, dayOfMonth: 20, latestHeldDue: "2026-02-10" }, "2026-02-11")).toBe("2026-03-20");
-    // a held Due date further ahead (a Draft in June) pushes it past June.
-    expect(nextPostFrom(edit, { ...rule, dayOfMonth: 20, latestHeldDue: "2026-06-10" }, "2026-03-15")).toBe("2026-07-20");
-    // moving to an earlier day in the same month as a held date still waits for the next month.
-    expect(nextPostFrom(edit, { ...rule, dayOfMonth: 5, latestHeldDue: "2026-02-10" }, "2026-02-11")).toBe("2026-03-05");
+  it("a day change starts at the first new Due date after today; the clock's record stops a month posting twice", () => {
+    expect(nextPostFrom(edit, { ...rule, dayOfMonth: 20 }, "2026-02-11")).toBe("2026-02-20");
   });
   it("never moves post_from backwards on an edit", () => {
     expect(nextPostFrom(edit, { ...rule, postFrom: "2026-09-10" }, "2026-03-15")).toBe("2026-09-10");
   });
-  it("does not move before any Entry holds a Due date, so catch-up survives a typo fix", () => {
-    expect(nextPostFrom(edit, { ...rule, latestHeldDue: null }, "2026-03-15")).toBe("2026-01-10");
+  it("does not move before anything has posted, so catch-up survives a typo fix", () => {
+    expect(nextPostFrom({ ...edit, hasPosted: false }, rule, "2026-03-15")).toBe("2026-01-10");
   });
   it("does not move for edits to fields that do not touch future postings", () => {
     expect(nextPostFrom({ ...edit, futureOnly: false }, rule, "2026-03-15")).toBe("2026-01-10");
     expect(nextPostFrom({ ...edit, futureOnly: false, endChanged: true }, rule, "2026-03-15")).toBe("2026-01-10");
   });
   it("moves when the end condition of an Ended Schedule changes, even with nothing linked", () => {
-    const c = { kind: "edit", futureOnly: false, endChanged: true, endedBefore: true } as const;
-    expect(nextPostFrom(c, { ...rule, latestHeldDue: null }, "2026-03-15")).toBe("2026-04-10");
+    const c = { kind: "edit", futureOnly: false, endChanged: true, endedBefore: true, hasPosted: false } as const;
+    expect(nextPostFrom(c, rule, "2026-03-15")).toBe("2026-04-10");
   });
   it("resume starts at the first Due date today or later, never earlier than post_from", () => {
     expect(nextPostFrom({ kind: "resume" }, rule, "2026-03-10")).toBe("2026-03-10");

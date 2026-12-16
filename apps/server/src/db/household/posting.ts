@@ -90,7 +90,7 @@ function postOldestDue(tx: Tx, ctx: Ctx, scheduleId: string, after: string | nul
   const row = tx.select().from(t.schedule).where(eq(t.schedule.id, scheduleId)).get();
   if (!row || row.deletedAt) return null;
   const schedule = scheduleSnapshot(tx, row);
-  const [due] = plan(factsOf(schedule), linkedFacts(linkedExpenses(tx, scheduleId)), householdToday(tx, ctx));
+  const [due] = plan(factsOf(tx, schedule), linkedFacts(linkedExpenses(tx, scheduleId)), householdToday(tx, ctx));
   if (!due) return null;
   // Each posting takes its date, so the next one must be later; if not, something is wrong and looping would never end.
   if (after !== null && due.dueDate <= after) throw new Error(`Posting did not advance past ${after}.`);
@@ -99,6 +99,7 @@ function postOldestDue(tx: Tx, ctx: Ctx, scheduleId: string, after: string | nul
       date: due.dueDate, amountCents: due.amountCents, description: schedule.description, payerPartyId: schedule.payerPartyId,
       categoryId: schedule.categoryId, shares: schedule.shares, scheduleId, dueDate: due.dueDate,
     });
+    tx.insert(t.schedulePosting).values({ scheduleId, month: due.dueDate.slice(0, 7), dueDate: due.dueDate, entryId: entry.id, postedAt: ctx.now() }).run();
     return { householdId: ctx.householdId, scheduleId, dueDate: due.dueDate, entryId: entry.id };
   } catch (e) {
     if (e instanceof LedgerError) throw new LedgerError(e.code, e.message, { ...e.details, dueDate: due.dueDate });

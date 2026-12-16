@@ -240,6 +240,20 @@ export const scheduleSkip = sqliteTable(
   (t) => [primaryKey({ columns: [t.scheduleId, t.dueDate] })],
 );
 
+// The clock records each month it posts, so a deleted posting is never posted again.
+export const schedulePosting = sqliteTable(
+  "schedule_posting",
+  {
+    scheduleId: text("schedule_id").notNull().references(() => schedule.id),
+    /** YYYY-MM of the Due date. */
+    month: text("month").notNull(),
+    dueDate: text("due_date").notNull(),
+    entryId: text("entry_id").notNull().references(() => entry.id),
+    postedAt: text("posted_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.scheduleId, t.month] })],
+);
+
 // History (append-only in code, not by trigger: undoing an import deletes its History rows)
 
 export const history = sqliteTable("history", {
