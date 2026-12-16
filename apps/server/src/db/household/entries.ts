@@ -10,7 +10,7 @@ import {
 import { recordHistory, toHistoryView } from "./history";
 import { categoryRules, resolveOrThrow } from "./shares";
 import {
-  SETTLEMENT_METHODS, type ConfirmResult, type EntryDetail, type EntryPatch, type EntrySummary, type EntryView, type HistoryView, type NewExpense,
+  SETTLEMENT_METHODS, type ConfirmResult, type DraftPatch, type EntryDetail, type EntryPatch, type EntrySummary, type EntryView, type HistoryView, type NewExpense,
   type NewSettlement, type SettlementMethod, type ShareView, type SharesInput,
 } from "./types";
 import { trackEnded } from "./schedules";
@@ -330,6 +330,22 @@ export const entries = {
         }
       }, reason);
     })),
+
+  /**
+   * Field edits and the Schedule link of one Draft, all or nothing: a refused link leaves the field edits unmade.
+   * A Due date without a Schedule is refused before anything is read or written.
+   */
+  editDraft: (ctx: Ctx, id: string, patch: DraftPatch): EntryView => {
+    const { scheduleId, dueDate, ...fields } = patch;
+    if (dueDate !== undefined && !scheduleId) throw new LedgerError("invalid_input", "A Due date needs a Schedule: give scheduleId with dueDate.");
+    return inTransaction(ctx, (tx) => {
+      if (requireLiveEntryRow(tx, ctx, id).status !== "draft") throw new LedgerError("not_a_draft", `Entry ${id} is confirmed; change it in the app.`);
+      entries.editEntry(ctx, id, fields);
+      if (scheduleId === null) entries.unlinkSchedule(ctx, id);
+      else if (scheduleId !== undefined) entries.linkSchedule(ctx, id, scheduleId, dueDate);
+      return loadEntryView(tx, ctx, id);
+    });
+  },
 
   confirmEntry: (ctx: Ctx, id: string): EntryView =>
     inTransaction(ctx, (tx) => {
