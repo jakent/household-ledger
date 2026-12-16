@@ -41,16 +41,16 @@ export class Browser {
     private origin = testEnv.ORIGIN,
   ) {}
 
-  async fetch(path: string, init: { method?: string; json?: unknown; origin?: string | null; headers?: Record<string, string> } = {}) {
+  async fetch(path: string, init: { method?: string; json?: unknown; raw?: string; origin?: string | null; headers?: Record<string, string> } = {}) {
     const headers = new Headers({ "user-agent": this.userAgent });
     if (init.method && init.method !== "GET" && init.origin !== null) headers.set("origin", init.origin ?? this.origin);
     for (const [k, v] of Object.entries(init.headers ?? {})) headers.set(k, v);
-    if (init.json !== undefined) headers.set("content-type", "application/json");
+    if (init.json !== undefined || init.raw !== undefined) headers.set("content-type", "application/json");
     if (this.cookies.size) headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
     const res = await this.app.request(path, {
       method: init.method ?? "GET",
       headers,
-      body: init.json === undefined ? undefined : JSON.stringify(init.json),
+      body: init.raw ?? (init.json === undefined ? undefined : JSON.stringify(init.json)),
     });
     this.lastCookies = res.headers.getSetCookie();
     for (const sc of this.lastCookies) {

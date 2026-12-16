@@ -320,6 +320,17 @@ export function authDb(db: Db, now: () => string) {
       db.delete(t.session).where(eq(t.session.tokenHash, tokenHash)).run();
     },
 
+    /** Text size, bold and contrast, saved on the Person (docs/spec/ui.md § Settings). */
+    displayPreferences(personId: string) {
+      const row = db.select({ textSize: t.person.textSize, bold: t.person.bold, highContrast: t.person.highContrast }).from(t.person).where(eq(t.person.id, personId)).get();
+      return row ?? { textSize: 0, bold: false, highContrast: false };
+    },
+
+    setDisplayPreferences(personId: string, patch: { textSize?: number; bold?: boolean; highContrast?: boolean }) {
+      if (Object.keys(patch).length > 0) db.update(t.person).set(patch).where(eq(t.person.id, personId)).run();
+      return this.displayPreferences(personId);
+    },
+
     /** The Household with its Parties and their active People. */
     household(householdId: string) {
       const h = db.select().from(t.household).where(eq(t.household.id, householdId)).get();

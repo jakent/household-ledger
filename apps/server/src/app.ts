@@ -11,6 +11,8 @@ import type { Db } from "./db/client";
 import { householdDb, type HouseholdDb } from "./db/household";
 import { LedgerError } from "./errors";
 import { accountRoutes } from "./http/account";
+import { householdRoutes } from "./http/household";
+import { ledgerRoutes } from "./http/ledger";
 import { toHttpError } from "./http/errors";
 
 const SESSION_COOKIE = "hl_session";
@@ -160,6 +162,9 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
 
   api.get("/account/household", (c) => c.json(accounts.household(c.get("session")!.person.householdId)));
   api.route("/account", accountRoutes(accounts, { clearSession: (c) => deleteCookie(c, SESSION_COOKIE, { path: "/", secure: config.secureCookies }) }));
+
+  api.route("/", householdRoutes(accounts));
+  api.route("/", ledgerRoutes());
 
   api.all("*", () => {
     throw new LedgerError("not_found", "No such route.");
