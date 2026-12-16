@@ -46,6 +46,14 @@ export type NewCategory = z.output<typeof NewCategoryBody>;
 export type CategoryPatch = z.output<typeof CategoryPatchBody>;
 export type CategoryListOptions = z.output<typeof CategoryListQuery>;
 
+/** An agent's edit of a Draft: the field changes plus, optionally, its Schedule link, all in one write. */
+export type DraftPatch = EntryPatch & {
+  /** A Schedule to link (with `dueDate`), or `null` to unlink; `undefined` leaves the link alone. */
+  scheduleId?: string | null;
+  /** The Due date of the linked Schedule; needs a `scheduleId`. */
+  dueDate?: string;
+};
+
 export type NewSchedule = z.output<typeof NewScheduleBody>;
 export type SchedulePatch = z.output<typeof SchedulePatchBody>;
 export type { EndCondition, ScheduleDetail, ScheduleSnapshot, ScheduleView } from "@hl/shared";
