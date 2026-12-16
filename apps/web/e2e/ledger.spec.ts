@@ -1,0 +1,204 @@
+import { execFileSync } from "node:child_process";
+import { devices, expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+
+/**
+ * The core flows on a phone, against the real server, with two Persons of two
+ * Parties (Avery of Riverside, Casey of Hilltop). Each test builds on the one
+ * before, so the describe is serial.
+ */
+test.describe.configure({ mode: "serial" });
+
+let avery: Page;
+let casey: Page;
+const contexts: BrowserContext[] = [];
+
+async function phone(browser: Browser, baseURL: string) {
+  const context = await browser.newContext({ ...devices["Pixel 7"], baseURL });
+  contexts.push(context);
+  const page = await context.newPage();
+  // Chromium's virtual authenticator stands in for a phone's passkey.
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  });
+  return page;
+}
+
+/** A tab in the bottom bar (the page also has links of its own, such as "← Activity"). */
+const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: new RegExp(name) });
+
+const seedDraft = (description: string, cents: number) =>
+  execFileSync("pnpm", ["exec", "tsx", "e2e/draft.mts", process.env.E2E_LEDGER_DB!, "Avery", "claude-chat", description, String(cents), "Groceries"], { encoding: "utf8" }).trim();
+
+/** Nothing sticks out sideways, scrolls sideways inside itself, or is clipped. */
+async function expectNothingCut(page: Page) {
+  const problems = await page.evaluate(() => {
+    const out: string[] = [];
+    const vw = document.documentElement.clientWidth;
+    if (document.documentElement.scrollWidth > vw) out.push(`the page scrolls sideways (${document.documentElement.scrollWidth} > ${vw})`);
+    for (const el of document.body.querySelectorAll("*")) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      const name = `<${el.tagName.toLowerCase()} class="${(el as HTMLElement).className}"> "${(el.textContent ?? "").trim().slice(0, 30)}"`;
+      if (r.right > vw + 1 || r.left < -1) out.push(`${name} is outside the screen (${Math.round(r.left)}..${Math.round(r.right)} of ${vw})`);
+      const cs = getComputedStyle(el);
+      const input = ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
+      if (!input && cs.display !== "inline" && el.scrollWidth > el.clientWidth + 1) out.push(`${name} overflows its box sideways`);
+      if (!input && cs.display !== "inline" && cs.overflowY !== "visible" && el.scrollHeight > el.clientHeight + 1) out.push(`${name} is clipped vertically`);
+      if (cs.textOverflow === "ellipsis") out.push(`${name} truncates with an ellipsis`);
+    }
+    return out;
+  });
+  expect(problems).toEqual([]);
+}
+
+test.afterAll(async () => {
+  for (const c of contexts) await c.close();
+});
+
+test("the first Person registers and sees a square Balance; a second joins by Invite", async ({ browser, baseURL }) => {
+  avery = await phone(browser, baseURL!);
+  await avery.goto("/");
+  await avery.getByLabel("Setup token").fill("e2e-setup-token-0123456789");
+  await avery.getByRole("button", { name: "Continue" }).click();
+  await avery.getByLabel("Your name").fill("Avery");
+  await avery.getByLabel("Party").selectOption({ label: "Riverside" });
+  await avery.getByRole("button", { name: "Register" }).click();
+  await expect(avery.getByText("All square")).toBeVisible();
+
+  const parties = (await (await avery.request.get("/api/account/household")).json()).parties as { id: string; name: string }[];
+  const res = await avery.request.post("/api/account/invites", { headers: { origin: baseURL! }, data: { partyId: parties.find((p) => p.name === "Hilltop")!.id, displayName: "Casey" } });
+  const { link } = await res.json();
+  casey = await phone(browser, baseURL!);
+  await casey.goto(link);
+  await casey.getByRole("button", { name: "Join" }).click();
+  await expect(casey.getByText("All square")).toBeVisible();
+});
+
+test("a Category with a default Share is added in Settings", async () => {
+  await tab(avery, "Settings").click();
+  await avery.getByRole("button", { name: "Add a Category" }).click();
+  await avery.getByLabel("Category name").fill("Groceries");
+  for (const party of ["Hilltop", "Riverside"]) {
+    await avery.getByLabel(`${party} numerator`).fill("1");
+    await avery.getByLabel(`${party} denominator`).fill("2");
+  }
+  await avery.getByRole("button", { name: "Save Category" }).click();
+  await expect(avery.getByRole("region", { name: "Household" }).getByText("Groceries")).toBeVisible();
+});
+
+test("an Expense takes its Category's default Share and moves the Balance", async () => {
+  await tab(avery, "Add").click();
+  await avery.getByLabel("Description").fill("Weekly shop");
+  await avery.getByLabel("Amount").fill("84.37");
+  await avery.getByLabel("Category").selectOption({ label: "Groceries" });
+  await expect(avery.getByText("Hilltop will owe $42.18")).toBeVisible();
+  await avery.getByLabel("Note (optional)").fill("Includes the farmers market");
+  await avery.getByRole("button", { name: "Add Expense" }).click();
+  await expect(avery.getByRole("heading", { name: "Weekly shop" })).toBeVisible();
+  await expect(avery.getByText("Includes the farmers market")).toBeVisible();
+  await tab(avery, "Home").click();
+  await expect(avery.getByText("Hilltop owes you")).toBeVisible();
+  await expect(avery.getByRole("region", { name: "Balance" }).getByText("$42.18")).toBeVisible();
+});
+
+test("an agent's Draft is confirmed, another is discarded", async () => {
+  seedDraft("Electric bill", 6000);
+  seedDraft("Wrong receipt", 1500);
+  await avery.reload();
+  const needs = avery.getByRole("region", { name: "Needs a look" });
+  await expect(needs.getByText("Electric bill")).toBeVisible();
+  await expect(tab(avery, "Home").getByText("2")).toBeVisible();
+
+  await needs.getByText("Wrong receipt").click();
+  await expect(avery.getByText("Not in the Balance until a Person confirms it.")).toBeVisible();
+  await avery.getByRole("button", { name: "Discard" }).click();
+  await expect(avery.getByText("Electric bill")).toBeVisible();
+  await expect(avery.getByText("Wrong receipt")).toHaveCount(0);
+
+  await avery.getByRole("region", { name: "Needs a look" }).getByText("Electric bill").click();
+  await avery.getByRole("button", { name: "Confirm" }).click();
+  await expect(avery.getByRole("button", { name: "Confirm" })).toHaveCount(0);
+  await tab(avery, "Home").click();
+  await expect(avery.getByRole("region", { name: "Needs a look" })).toHaveCount(0);
+  await expect(avery.getByRole("region", { name: "Balance" }).getByText("$72.18")).toBeVisible(); // 42.18 + half of 60.00
+});
+
+test("one Person flags an Entry and the other resolves it", async () => {
+  await casey.reload();
+  await tab(casey, "Activity").click();
+  await casey.getByText("Weekly shop").first().click();
+  await casey.getByRole("button", { name: "Flag" }).click();
+  await casey.getByLabel("What looks wrong?").fill("Was the farmers market shared?");
+  await casey.getByRole("button", { name: "Flag it" }).click();
+  await expect(casey.getByText("Flagged by Casey")).toBeVisible();
+  await expect(casey.getByRole("button", { name: "Resolve Flag" })).toHaveCount(0);
+
+  await tab(avery, "Home").click();
+  await avery.reload();
+  const needs = avery.getByRole("region", { name: "Needs a look" });
+  await needs.getByText("Weekly shop").click();
+  await expect(avery.getByText("Flagged by Casey")).toBeVisible();
+  await expect(avery.getByText("Was the farmers market shared?").first()).toBeVisible();
+  await avery.getByLabel("Resolution note").fill("Yes, split");
+  await avery.getByRole("button", { name: "Resolve Flag" }).click();
+  await expect(avery.getByText("Flagged by Casey")).toHaveCount(0);
+});
+
+test("a Note is added to the thread", async () => {
+  await avery.getByLabel("Add a note").fill("Checked with the receipt");
+  await avery.getByRole("button", { name: "Add note" }).click();
+  await expect(avery.getByRole("listitem").filter({ hasText: "Checked with the receipt" })).toBeVisible();
+});
+
+test("Activity searches and filters", async () => {
+  await tab(avery, "Activity").click();
+  await expect(avery.getByText("Electric bill")).toBeVisible();
+  await avery.getByRole("searchbox", { name: "Search" }).fill("weekly");
+  await expect(avery.getByText("Electric bill")).toHaveCount(0);
+  await expect(avery.getByText("Weekly shop").first()).toBeVisible();
+  await avery.getByRole("searchbox", { name: "Search" }).fill("");
+  await avery.getByRole("button", { name: "From agents" }).click();
+  await expect(avery.getByText("Electric bill")).toBeVisible();
+  await expect(avery.getByText("Weekly shop")).toHaveCount(0);
+});
+
+test("a Settlement is pre-filled with the Balance and brings it to square", async () => {
+  await tab(casey, "Home").click();
+  await casey.reload();
+  await expect(casey.getByText("You owe Riverside")).toBeVisible();
+  await casey.getByRole("link", { name: "Record Settlement" }).click();
+  await expect(casey.getByLabel("Amount sent")).toHaveValue("72.18");
+  await casey.getByRole("button", { name: "Record Settlement" }).click();
+  await expect(casey.getByText("All square")).toBeVisible();
+});
+
+test("at the largest text size nothing is cut off on Home, Activity, Entry detail, Add or Settings", async () => {
+  await tab(avery, "Settings").click();
+  await avery.getByRole("radio", { name: "Largest" }).click();
+  await expect(avery.locator("html")).toHaveAttribute("data-text-size", "3");
+  await expectNothingCut(avery);
+
+  await tab(avery, "Home").click();
+  await expect(avery.getByText("Latest")).toBeVisible();
+  await expectNothingCut(avery);
+
+  await tab(avery, "Activity").click();
+  await expect(avery.getByText("Weekly shop").first()).toBeVisible();
+  await expectNothingCut(avery);
+
+  await avery.getByText("Weekly shop").first().click();
+  await expect(avery.getByRole("heading", { name: "Weekly shop" })).toBeVisible();
+  await expectNothingCut(avery);
+
+  await tab(avery, "Add").click();
+  await avery.getByLabel("Amount").fill("1234567.89");
+  await avery.getByLabel("Category").selectOption({ label: "Groceries" });
+  await expect(avery.getByText(/Hilltop will owe/)).toBeVisible();
+  await expectNothingCut(avery);
+
+  // The setting is saved on the Person: it survives a reload.
+  await avery.reload();
+  await expect(avery.locator("html")).toHaveAttribute("data-text-size", "3");
+});

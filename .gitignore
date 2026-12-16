@@ -12,3 +12,4 @@ dist/
 .claude/worktrees/
 test-results/
 playwright-report/
+screenshots/
