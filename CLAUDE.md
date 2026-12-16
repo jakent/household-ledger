@@ -25,3 +25,7 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root; the spec in `docs/spe
 ## Commits
 
 No Co-Authored-By or "Generated with" attribution lines on commits or PRs.
+
+## Building
+
+The spec is in `docs/spec/` (build order in its README). How agents build it (roles, test-first, modularity): `docs/agents/building.md`.

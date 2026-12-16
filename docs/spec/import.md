@@ -1,0 +1,29 @@
+# Splitwise import
+
+From [Splitwise CSV export](https://github.com/jakent/household-ledger/issues/2) (findings on branch `research/splitwise-csv-export`) and, by assumption, [Splitwise import and cutover](https://github.com/jakent/household-ledger/issues/11). Real exports and the mapping file are never committed.
+
+## Command
+`pnpm --filter server operator import-splitwise <export.csv> --map <mapping.json> [--commit]`, run against the server's database (locally, or in the container on the droplet).
+
+- `mapping.json`: `{ "people": { "<Splitwise column name>": "<party_id>" }, "categories": { "<Splitwise category>": "<category name>" } }`. Every Person column must be mapped; an unmapped one aborts. Unmapped categories go to no Category.
+- Without `--commit` it is a dry run: it parses, builds every Entry, prints counts, skipped rows and the reconciliation, and writes nothing.
+
+## Parsing
+RFC 4180, BOM stripped, English header required (`Date,Description,Category,Cost,Currency,…`). Currency must be USD throughout. Blank lines skipped. The `Total balance` row is found by its label in either `Date` or `Description`.
+
+## Rows → Entries
+For each row, each Party's net = the sum of its People's columns, in cents.
+- `Category` = `Payment` with one Party positive: a **Settlement** from that Party to the other for the positive net.
+- Otherwise, one Party positive: an **Expense** of `Cost`, paid by that Party; `paid_by_person_id` set if exactly one of its People has a positive column and that Person exists; the other Party's Share is an `amount` rule of −(its net); the payer takes the remainder.
+- Every Party's net zero (same-Party rows, self-paid): skipped, and listed in the report.
+- All imported Entries: confirmed, channel `import`, no actor, `source_import` = the raw row as JSON, date = the row's date.
+
+## Reconciliation
+The Balance derived from the imported Entries must equal, for each Party, the sum of its People's `Total balance` cells, to the cent. On a mismatch, or any parse error, nothing is written and the report shows the difference.
+
+## All or nothing, once
+`--commit` writes everything in one transaction. It is refused if any Entry with channel `import` already exists. `operator undo-import` hard-deletes every `import` Entry (and its Shares and History) in one transaction, refused once any non-import Entry exists, so it is for rehearsals before go-live only.
+
+## Cutover (by hand, in the UI, after the import)
+- Link imported Expenses to Schedules where their paid-so-far should count (Schedule detail → link).
+- Create the real Schedules with first Due dates on the 1st after the Opening Balance. Their real amounts are private and never committed.
