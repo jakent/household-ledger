@@ -1,18 +1,12 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { LedgerError } from "../../errors";
 import * as t from "../schema";
-import { inTransaction, requireActorPerson, requireEntryRow, requireNoteRow, type Ctx, type Tx } from "./context";
+import { inTransaction, requireActorPerson, requireLiveEntryRow, requireNoteRow, type Ctx, type Tx } from "./context";
 import { recordHistory } from "./history";
 import type { FlagView, NoteView } from "./types";
 import { loadEntryView, toFlagView, toNoteView } from "./views";
 
 const noteSnapshot = (r: typeof t.note.$inferSelect) => ({ ...r });
-
-function liveEntry(tx: Tx, ctx: Ctx, entryId: string) {
-  const row = requireEntryRow(tx, ctx, entryId);
-  if (row.deletedAt) throw new LedgerError("entry_deleted", `Entry ${entryId} is deleted.`);
-  return row;
-}
 
 function nonEmpty(body: string): string {
   if (!body.trim()) throw new LedgerError("invalid_input", "A Note cannot be empty.");
@@ -31,6 +25,7 @@ function insertNote(tx: Tx, ctx: Ctx, entryId: string, authorPersonId: string, b
 function ownNote(tx: Tx, ctx: Ctx, noteId: string) {
   const personId = requireActorPerson(ctx);
   const note = requireNoteRow(tx, ctx, noteId);
+  requireLiveEntryRow(tx, ctx, note.entryId);
   if (note.deletedAt) throw new LedgerError("not_found", `Note ${noteId} not found.`);
   if (note.authorPersonId !== personId) throw new LedgerError("not_note_author", "Only a Note's author can change it.");
   return note;
@@ -40,7 +35,7 @@ export const notes = {
   add: (ctx: Ctx, entryId: string, body: string): NoteView =>
     inTransaction(ctx, (tx) => {
       const personId = requireActorPerson(ctx);
-      liveEntry(tx, ctx, entryId);
+      requireLiveEntryRow(tx, ctx, entryId);
       return insertNote(tx, ctx, entryId, personId, nonEmpty(body));
     }),
 
@@ -68,7 +63,7 @@ export const flags = {
   raise: (ctx: Ctx, entryId: string, noteBody: string): FlagView =>
     inTransaction(ctx, (tx) => {
       const personId = requireActorPerson(ctx);
-      const row = liveEntry(tx, ctx, entryId);
+      const row = requireLiveEntryRow(tx, ctx, entryId);
       if (row.status !== "confirmed") throw new LedgerError("flag_on_draft", "Only a confirmed Entry can be flagged.");
       if (tx.select().from(t.flag).where(and(eq(t.flag.entryId, entryId), isNull(t.flag.resolvedAt))).get()) {
         throw new LedgerError("flag_already_open", `Entry ${entryId} already has an open Flag.`);
@@ -85,7 +80,7 @@ export const flags = {
   resolve: (ctx: Ctx, entryId: string, opts: { note?: string }): FlagView =>
     inTransaction(ctx, (tx) => {
       const personId = requireActorPerson(ctx);
-      liveEntry(tx, ctx, entryId);
+      requireLiveEntryRow(tx, ctx, entryId);
       const flag = tx.select().from(t.flag).where(and(eq(t.flag.entryId, entryId), isNull(t.flag.resolvedAt))).get();
       if (!flag) throw new LedgerError("not_found", `Entry ${entryId} has no open Flag.`);
       if (flag.raisedByPersonId === personId) throw new LedgerError("cannot_resolve_own_flag", "Another Person has to resolve a Flag you raised.");

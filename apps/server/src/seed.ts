@@ -26,8 +26,8 @@ export function seedHousehold(db: Db) {
 
   let tick = 0;
   const now = () => new Date(NOW + tick++ * 1000).toISOString();
-  const as = (name: string, channel: "ui" | "mcp" = "ui", agentName?: string) =>
-    householdDb(db, householdId, { personId: person(name), channel, agentName }, { now });
+  const as = (name: string) => householdDb(db, householdId, { personId: person(name), channel: "ui" }, { now });
+  const asAgent = (name: string, agentName: string) => householdDb(db, householdId, { personId: person(name), channel: "mcp", agentName }, { now });
   const avery = as("Avery");
   const casey = as("Casey");
 
@@ -38,7 +38,7 @@ export function seedHousehold(db: Db) {
   casey.createExpense({ date: "2026-01-11", description: "Groceries", amountCents: 5210, payerPartyId: hilltop, paidByPersonId: person("Casey"), categoryId: groceries.id });
   avery.createExpense({ date: "2026-01-15", description: "Cleaning service", amountCents: 12000, payerPartyId: riverside, paidByPersonId: person("Avery"), categoryId: cleaning.id });
   casey.createExpense({ date: "2026-01-22", description: "Groceries", amountCents: 3105, payerPartyId: hilltop, paidByPersonId: person("Casey"), categoryId: groceries.id });
-  as("Avery", "mcp", "seed-agent").createExpense({ date: "2026-01-29", description: "Groceries (draft from an agent)", amountCents: 2000, payerPartyId: riverside, paidByPersonId: person("Avery"), categoryId: groceries.id });
+  asAgent("Avery", "seed-agent").createExpense({ date: "2026-01-29", description: "Groceries (draft from an agent)", amountCents: 2000, payerPartyId: riverside, paidByPersonId: person("Avery"), categoryId: groceries.id });
   casey.createSettlement({ date: "2026-01-30", description: "Venmo", amountCents: 5000, payerPartyId: hilltop, payeePartyId: riverside, method: "venmo" });
 
   return { householdId, parties: { riverside, hilltop } };

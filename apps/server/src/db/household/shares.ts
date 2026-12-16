@@ -1,7 +1,7 @@
 import { resolveShares, type ShareRule } from "@hl/shared";
 import { eq } from "drizzle-orm";
 import { LedgerError } from "../../errors";
-import { columnsToRule } from "../rules";
+import { columnsToRule, ruleToColumns } from "../rules";
 import * as t from "../schema";
 import { householdPartyIds, requireParty, type Ctx, type Tx } from "./context";
 import type { SharesInput } from "./types";
@@ -23,4 +23,11 @@ export function categoryRules(tx: Tx, categoryId: string): SharesInput {
     rules[r.partyId] = columnsToRule(r) as ShareRule;
   }
   return rules;
+}
+
+/** Whether two sets of default rules are the same, key by key. */
+export function sameRules(a: SharesInput, b: SharesInput): boolean {
+  const ka = Object.keys(a).sort();
+  const kb = Object.keys(b).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && JSON.stringify(ruleToColumns(a[k]!)) === JSON.stringify(ruleToColumns(b[k]!)));
 }

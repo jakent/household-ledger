@@ -93,3 +93,21 @@ describe("search filters, order and paging", () => {
     expect(ids(w.avery.search({ text: "splitwise" }))).toEqual([imported.id]);
   });
 });
+
+describe("search words", () => {
+  it("ignores $ and , so a typed dollar amount matches", () => {
+    const { w, mk, ids } = setup();
+    const e = mk({ amountCents: 123450 });
+    expect(ids(w.avery.search({ text: "$1,234.50" }))).toEqual([e.id]);
+    expect(ids(w.avery.search({ text: "$ ," }))).toEqual([e.id]);
+  });
+
+  it("folds case beyond ASCII", () => {
+    const { w, mk, ids } = setup();
+    const e = mk({ description: "CAFÉ NOIR" });
+    mk({ description: "Cafe plain" });
+    expect(ids(w.avery.search({ text: "café" }))).toEqual([e.id]);
+    expect(ids(w.avery.search({ text: "ÉÉ" }))).toEqual([]);
+    expect(ids(w.avery.search({ text: "noir CAFÉ" }))).toEqual([e.id]);
+  });
+});

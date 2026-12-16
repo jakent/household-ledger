@@ -77,3 +77,13 @@ describe("near-duplicate warning", () => {
     expect(w.avery.findNearDuplicates({ amountCents: 4237, date: "2026-01-04", exceptEntryId: self.id }).map((e) => e.id)).toEqual([near.id]);
   });
 });
+
+describe("editing in a duplicate reason", () => {
+  it("records the reason in History", () => {
+    const { w, base } = setup();
+    w.avery.createExpense({ ...base, ynabTransactionId: "y1" });
+    const other = w.avery.createExpense(base);
+    w.avery.editEntry(other.id, { ynabTransactionId: "y1", duplicateReason: "second charge" });
+    expect(w.avery.getHistory({ kind: "entry", id: other.id }).at(-1)).toMatchObject({ action: "edit", reason: "second charge" });
+  });
+});

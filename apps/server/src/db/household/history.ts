@@ -11,7 +11,7 @@ type Action = (typeof t.history.$inferInsert)["action"];
 export function recordHistory(
   tx: Tx,
   ctx: Ctx,
-  h: { subjectKind: HistoryView["subjectKind"]; subjectId: string; action: Action; before: unknown; after: unknown; reason?: string | null },
+  h: { subjectKind: HistoryView["subjectKind"]; subjectId: string; action: Action; before: unknown; after: unknown; reason?: string | null; at?: string },
 ) {
   tx.insert(t.history).values({
     id: ctx.newId(),
@@ -21,7 +21,7 @@ export function recordHistory(
     action: h.action,
     actorPersonId: ctx.actor.personId,
     channel: ctx.actor.channel,
-    at: ctx.now(),
+    at: h.at ?? ctx.now(),
     beforeJson: h.before === null ? null : JSON.stringify(h.before),
     afterJson: h.after === null ? null : JSON.stringify(h.after),
     reason: h.reason ?? null,

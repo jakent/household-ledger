@@ -13,15 +13,15 @@ function wordMatches(word: string): SQL {
   const p = `%${escapeLike(word.toLowerCase())}%`;
   const like = (expr: SQL) => sql`${expr} LIKE ${p} ESCAPE '\\'`;
   return sql`(
-    ${like(sql`lower(${E.description})`)}
-    OR ${like(sql`lower(coalesce(${E.sourceChat}, ''))`)}
+    ${like(sql`fold(${E.description})`)}
+    OR ${like(sql`fold(coalesce(${E.sourceChat}, ''))`)}
     OR ${like(sql`${E.date}`)}
     OR ${like(sql`printf('%d.%02d', ${E.amountCents} / 100, ${E.amountCents} % 100)`)}
-    OR EXISTS (SELECT 1 FROM category AS c WHERE c.id = ${E.categoryId} AND ${like(sql`lower(c.name)`)})
-    OR EXISTS (SELECT 1 FROM party AS pty WHERE pty.id = ${E.payerPartyId} AND ${like(sql`lower(pty.name)`)})
+    OR EXISTS (SELECT 1 FROM category AS c WHERE c.id = ${E.categoryId} AND ${like(sql`fold(c.name)`)})
+    OR EXISTS (SELECT 1 FROM party AS pty WHERE pty.id = ${E.payerPartyId} AND ${like(sql`fold(pty.name)`)})
     OR EXISTS (SELECT 1 FROM note AS n LEFT JOIN person AS au ON au.id = n.author_person_id
                WHERE n.entry_id = ${E.id} AND n.deleted_at IS NULL
-                 AND (${like(sql`lower(n.body)`)} OR ${like(sql`lower(au.display_name)`)}))
+                 AND (${like(sql`fold(n.body)`)} OR ${like(sql`fold(au.display_name)`)}))
   )`;
 }
 
@@ -41,7 +41,7 @@ const exists = (table: string, col: string, extra = "") =>
 export function search(ctx: Ctx, q: SearchQuery): SearchResult {
   const limit = Math.min(Math.max(q.limit ?? 50, 1), 200);
   return inTransaction(ctx, (tx) => {
-    const words = (q.text ?? "").split(/\s+/).filter(Boolean);
+    const words = (q.text ?? "").replace(/[$,]/g, "").split(/\s+/).filter(Boolean);
     const cursor = q.cursor ? decodeCursor(q.cursor) : null;
     const where = and(
       eq(E.householdId, ctx.householdId),

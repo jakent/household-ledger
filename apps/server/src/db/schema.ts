@@ -33,7 +33,7 @@ const oneOf = (column: string, values: readonly string[]) =>
 const RULES = ["fraction", "amount"] as const;
 const CHANNELS = ["ui", "mcp", "schedule", "import"] as const;
 
-const HISTORY_ACTIONS = ["create", "edit", "confirm", "discard", "delete", "restore", "link", "unlink", "flag", "resolve", "pause", "resume", "skip"] as const;
+const HISTORY_ACTIONS = ["create", "edit", "confirm", "discard", "delete", "restore", "archive", "unarchive", "link", "unlink", "flag", "resolve", "pause", "resume", "skip"] as const;
 
 // Household and people
 

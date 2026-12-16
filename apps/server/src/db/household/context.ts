@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { LedgerError } from "../../errors";
 import type { Db } from "../client";
 import * as t from "../schema";
-import type { Actor } from "./types";
+import { CHANNELS, type Actor } from "./types";
 
 /** A transaction handle: every public `HouseholdDb` method does all its reading and writing through one. */
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -54,6 +54,38 @@ export function requireEntryRow(tx: Tx, ctx: Ctx, id: string) {
   const row = tx.select().from(t.entry).where(and(eq(t.entry.id, id), eq(t.entry.householdId, ctx.householdId))).get();
   if (!row) throw notFound("Entry", id);
   return row;
+}
+
+/** The Entry row, refused with `entry_deleted` if it was discarded or deleted. */
+export function requireLiveEntryRow(tx: Tx, ctx: Ctx, id: string) {
+  const row = requireEntryRow(tx, ctx, id);
+  if (row.deletedAt) throw new LedgerError("entry_deleted", `Entry ${id} is deleted.`);
+  return row;
+}
+
+/** A Category new work may use: archived ones are refused for the UI and agents (an import may still use them). */
+export function requireUsableCategory(tx: Tx, ctx: Ctx, id: string) {
+  const row = requireCategory(tx, ctx, id);
+  if (row.archivedAt && (ctx.actor.channel === "ui" || ctx.actor.channel === "mcp")) {
+    throw new LedgerError("category_archived", `Category ${row.name} is archived.`, { categoryId: id });
+  }
+  return row;
+}
+
+/** The paying Person must be one of the payer Party's People. */
+export function requirePayingPerson(tx: Tx, ctx: Ctx, personId: string, payerPartyId: string) {
+  const person = requirePerson(tx, ctx, personId);
+  if (person.partyId !== payerPartyId) throw new LedgerError("invalid_input", "The paying Person must belong to the paying Party.");
+}
+
+/** Refuses an actor of the wrong shape: see `Actor`. */
+export function assertActorShape(actor: Actor) {
+  const bad = (why: string) => new LedgerError("invalid_input", `Invalid actor: ${why}.`);
+  const a = actor as { channel: string; personId: string | null; agentName?: string };
+  if (!(CHANNELS as readonly string[]).includes(a.channel)) throw bad("unknown channel");
+  if (a.channel === "ui" && !a.personId) throw bad("ui needs a Person");
+  if (a.channel === "mcp" && (!a.personId || !a.agentName?.trim())) throw bad("mcp needs a Person and an agent name");
+  if ((a.channel === "schedule" || a.channel === "import") && a.personId !== null) throw bad(`${a.channel} has no Person`);
 }
 
 /** A Note through its Entry, so a Note of another Household is never reachable. */

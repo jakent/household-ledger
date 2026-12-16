@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { half, makeWorld } from "./fixtures";
+import { eq } from "drizzle-orm";
+import * as schema from "../src/db/schema";
+import { half, insertSchedule, makeWorld } from "./fixtures";
 import { refusal } from "./helpers";
 
 describe("Categories", () => {
@@ -37,8 +39,49 @@ describe("Categories", () => {
     w.avery.editCategory(groceries.id, { name: "Food" });
     w.avery.archiveCategory(groceries.id);
     const h = w.avery.getHistory({ kind: "category", id: groceries.id });
-    expect(h.map((r) => r.action)).toEqual(["create", "edit", "edit"]);
+    expect(h.map((r) => r.action)).toEqual(["create", "edit", "archive"]);
     expect(h[1]).toMatchObject({ before: { name: "Groceries" }, after: { name: "Food" }, actorPersonId: w.person("Avery"), channel: "ui" });
     expect((h[2]!.after as { archivedAt: string }).archivedAt).toBeTruthy();
+  });
+
+  it("unarchives, recording unarchive", () => {
+    const { w, groceries } = setup();
+    w.avery.archiveCategory(groceries.id);
+    expect(w.avery.unarchiveCategory(groceries.id).archivedAt).toBeNull();
+    expect(w.avery.getHistory({ kind: "category", id: groceries.id }).map((r) => r.action)).toEqual(["create", "archive", "unarchive"]);
+  });
+
+  it("writes no History for an edit, archive or unarchive that changes nothing", () => {
+    const { w, groceries } = setup();
+    w.avery.editCategory(groceries.id, {});
+    w.avery.editCategory(groceries.id, { name: "Groceries", shares: { [w.riverside]: half, [w.hilltop]: half } });
+    w.avery.unarchiveCategory(groceries.id);
+    w.avery.archiveCategory(groceries.id);
+    w.avery.archiveCategory(groceries.id);
+    expect(w.avery.getHistory({ kind: "category", id: groceries.id }).map((r) => r.action)).toEqual(["create", "archive"]);
+  });
+
+  it("refuses an archived Category on new Expenses and on edits that move an Expense to it", () => {
+    const { w, groceries } = setup();
+    const old = w.avery.createCategory({ name: "Old", shares: { [w.riverside]: half, [w.hilltop]: half } });
+    const e = w.avery.createExpense({ date: "2026-01-04", amountCents: 1000, payerPartyId: w.riverside, categoryId: old.id });
+    w.avery.archiveCategory(old.id);
+    const make = { date: "2026-01-04", amountCents: 1000, payerPartyId: w.riverside, categoryId: old.id };
+    expect(refusal(() => w.avery.createExpense(make)).code).toBe("category_archived");
+    expect(refusal(() => w.as("Casey", "mcp", "Claude").createExpense(make)).code).toBe("category_archived");
+    expect(w.as(null, "import").createExpense(make).categoryId).toBe(old.id);
+    const other = w.avery.createExpense({ ...make, categoryId: groceries.id });
+    expect(refusal(() => w.avery.editEntry(other.id, { categoryId: old.id })).code).toBe("category_archived");
+    // an existing Expense in the archived Category can still be edited, and reapply uses its defaults
+    expect(w.avery.editEntry(e.id, { description: "still fine", categoryId: old.id }).description).toBe("still fine");
+    expect(w.avery.editEntry(e.id, { amountCents: 2000 }).amountCents).toBe(2000);
+  });
+
+  it("refuses archiving a Category a live Schedule uses", () => {
+    const { w, groceries } = setup();
+    const sid = insertSchedule(w.db, w.householdId, w.riverside, groceries.id);
+    expect(refusal(() => w.avery.archiveCategory(groceries.id)).code).toBe("category_in_use");
+    w.db.update(schema.schedule).set({ deletedAt: "2026-01-02T00:00:00.000Z" }).where(eq(schema.schedule.id, sid)).run();
+    expect(w.avery.archiveCategory(groceries.id).archivedAt).not.toBeNull();
   });
 });

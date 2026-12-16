@@ -90,3 +90,13 @@ describe("Flags", () => {
     expect(w.avery.raiseFlag(entry.id, "two").resolvedAt).toBeNull();
   });
 });
+
+describe("Notes on a deleted Entry", () => {
+  it("cannot be edited or deleted", () => {
+    const { w, entry } = setup();
+    const n = w.avery.addNote(entry.id, "keep");
+    w.avery.deleteEntry(entry.id);
+    expect(refusal(() => w.avery.editNote(n.id, "new")).code).toBe("entry_deleted");
+    expect(refusal(() => w.avery.deleteNote(n.id)).code).toBe("entry_deleted");
+  });
+});

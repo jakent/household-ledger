@@ -29,6 +29,8 @@ export const ERROR_CODES = [
   "schedule_due_taken",
   "payer_change_needs_shares",
   "actor_required",
+  "category_archived",
+  "category_in_use",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

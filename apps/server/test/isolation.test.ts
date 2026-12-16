@@ -83,11 +83,11 @@ describe("cross-Household safety", () => {
     const { w, other } = setup();
     notFound(() => makeWorldWith(w, other.householdId, w.person("Avery")));
     notFound(() => makeWorldWith(w, w.householdId, other.drew));
-    notFound(() => makeWorldWith(w, "no-such-household", null));
+    notFound(() => makeWorldWith(w, "no-such-household", w.person("Avery")));
   });
 });
 
 import { householdDb } from "../src/db/household";
 function makeWorldWith(w: ReturnType<typeof makeWorld>, householdId: string, personId: string | null) {
-  return householdDb(w.db, householdId, { personId, channel: "ui" });
+  return householdDb(w.db, householdId, { personId: personId as string, channel: "ui" });
 }

@@ -21,7 +21,7 @@ export function makeWorld() {
   /** A strictly increasing fake clock, so ordering never depends on wall time. */
   const now = () => new Date(Date.UTC(2026, 0, 1, 12, 0, tick++)).toISOString();
   const as = (name: string | null, channel: Actor["channel"] = "ui", agentName?: string): HouseholdDb =>
-    householdDb(db, h.householdId, { personId: name ? person(name) : null, channel, agentName }, { now });
+    householdDb(db, h.householdId, { personId: name ? person(name) : null, channel, agentName } as Actor, { now });
   return {
     db,
     householdId: h.householdId,

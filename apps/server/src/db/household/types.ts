@@ -1,18 +1,23 @@
 import type { PairBalance, ShareRule } from "@hl/shared";
 import type { StoredRule } from "../rules";
 
-export type Channel = "ui" | "mcp" | "schedule" | "import";
+export type Channel = (typeof CHANNELS)[number];
 export type EntryKind = "expense" | "settlement";
 export type EntryStatus = "draft" | "confirmed";
-export type SettlementMethod = "venmo" | "zelle" | "cash" | "other";
+export type SettlementMethod = (typeof SETTLEMENT_METHODS)[number];
 
-/** Who is writing. `personId` is null for a Schedule posting or an import. */
-export interface Actor {
-  personId: string | null;
-  channel: Channel;
-  /** The agent's name; becomes `source_agent` on a Draft written over `mcp`. */
-  agentName?: string;
-}
+export const CHANNELS = ["ui", "mcp", "schedule", "import"] as const;
+export const SETTLEMENT_METHODS = ["venmo", "zelle", "cash", "other"] as const;
+
+/**
+ * Who is writing. A Person writes through the UI; a Person's agent writes over
+ * `mcp` and says which agent it is (it becomes `source_agent` on its Drafts);
+ * a Schedule posting or an import has no Person. `householdDb()` checks the shape.
+ */
+export type Actor =
+  | { channel: "ui"; personId: string }
+  | { channel: "mcp"; personId: string; agentName: string }
+  | { channel: "schedule" | "import"; personId: null };
 
 /** Rules for the non-paying Parties, by Party id. The payer's rule, if given, is ignored. */
 export type SharesInput = Record<string, ShareRule>;

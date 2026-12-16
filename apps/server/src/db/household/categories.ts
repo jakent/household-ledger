@@ -5,7 +5,7 @@ import { ruleToColumns } from "../rules";
 import * as t from "../schema";
 import { householdPartyIds, inTransaction, requireCategory, requireParty, type Ctx, type Tx } from "./context";
 import { recordHistory } from "./history";
-import { categoryRules } from "./shares";
+import { categoryRules, sameRules } from "./shares";
 import type { CategoryView, SharesInput } from "./types";
 
 function view(tx: Tx, row: typeof t.category.$inferSelect): CategoryView {
@@ -56,33 +56,45 @@ export const categories = {
       return after;
     }),
 
-  /** Changing defaults never touches an existing Expense: its Shares were resolved when it was written. */
+  /** Changing defaults never touches an existing Expense: its Shares were resolved when it was written. An edit that changes nothing writes nothing. */
   edit: (ctx: Ctx, id: string, patch: { name?: string; shares?: SharesInput }): CategoryView =>
     inTransaction(ctx, (tx) => {
       const row = requireCategory(tx, ctx, id);
       const before = view(tx, row);
-      if (patch.name !== undefined) {
-        checkName(patch.name);
-        tx.update(t.category).set({ name: patch.name.trim() }).where(eq(t.category.id, id)).run();
-      }
-      if (patch.shares) {
-        checkShares(tx, ctx, patch.shares);
-        writeShares(tx, id, patch.shares);
-      }
+      if (patch.name !== undefined) checkName(patch.name);
+      if (patch.shares) checkShares(tx, ctx, patch.shares);
+      const name = patch.name?.trim();
+      const renamed = name !== undefined && name !== row.name;
+      const reshared = patch.shares !== undefined && !sameRules(patch.shares, before.shares);
+      if (!renamed && !reshared) return before;
+      if (renamed) tx.update(t.category).set({ name }).where(eq(t.category.id, id)).run();
+      if (reshared) writeShares(tx, id, patch.shares!);
       const after = view(tx, requireCategory(tx, ctx, id));
       recordHistory(tx, ctx, { subjectKind: "category", subjectId: id, action: "edit", before, after });
       return after;
     }),
 
-  /** Archiving an archived Category changes nothing. Recorded as an `edit` (there is no archive action). */
+  /** Refused while a live Schedule posts into it. Archiving an archived Category changes nothing. */
   archive: (ctx: Ctx, id: string): CategoryView =>
     inTransaction(ctx, (tx) => {
       const row = requireCategory(tx, ctx, id);
       if (row.archivedAt) return view(tx, row);
-      const before = view(tx, row);
-      tx.update(t.category).set({ archivedAt: ctx.now() }).where(eq(t.category.id, id)).run();
-      const after = view(tx, requireCategory(tx, ctx, id));
-      recordHistory(tx, ctx, { subjectKind: "category", subjectId: id, action: "edit", before, after });
-      return after;
+      const user = tx.select({ id: t.schedule.id }).from(t.schedule).where(and(eq(t.schedule.categoryId, id), isNull(t.schedule.deletedAt))).get();
+      if (user) throw new LedgerError("category_in_use", `Schedule ${user.id} still uses this Category.`, { scheduleId: user.id });
+      return setArchived(tx, ctx, row, ctx.now(), "archive");
+    }),
+
+  unarchive: (ctx: Ctx, id: string): CategoryView =>
+    inTransaction(ctx, (tx) => {
+      const row = requireCategory(tx, ctx, id);
+      return row.archivedAt ? setArchived(tx, ctx, row, null, "unarchive") : view(tx, row);
     }),
 };
+
+function setArchived(tx: Tx, ctx: Ctx, row: typeof t.category.$inferSelect, archivedAt: string | null, action: "archive" | "unarchive"): CategoryView {
+  const before = view(tx, row);
+  tx.update(t.category).set({ archivedAt }).where(eq(t.category.id, row.id)).run();
+  const after = view(tx, requireCategory(tx, ctx, row.id));
+  recordHistory(tx, ctx, { subjectKind: "category", subjectId: row.id, action, before, after });
+  return after;
+}

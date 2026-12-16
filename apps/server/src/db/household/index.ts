@@ -1,7 +1,4 @@
 import { monotonicFactory } from "ulid";
-
-// Shared by every HouseholdDb so ids sort in write order even across instances.
-const nextId = monotonicFactory();
 import { LedgerError } from "../../errors";
 import type { Db } from "../client";
 import { getBalance } from "./balance";
@@ -9,12 +6,15 @@ import { search } from "./search";
 import { categories } from "./categories";
 import { eq } from "drizzle-orm";
 import * as t from "../schema";
-import { requirePerson, inTransaction, type Ctx } from "./context";
+import { assertActorShape, requirePerson, inTransaction, type Ctx } from "./context";
 import { entries } from "./entries";
 import { flags, notes } from "./notes-flags";
 import type { Actor, EntryPatch, SearchQuery } from "./types";
 
 export type * from "./types";
+
+// Shared by every HouseholdDb so ids sort in write order even across instances.
+const nextId = monotonicFactory();
 
 export interface HouseholdDbOptions {
   /** UTC ISO timestamps; a seam for tests and the Schedule clock. */
@@ -29,6 +29,7 @@ export interface HouseholdDbOptions {
  * with its History row, and refusals are thrown as `LedgerError`.
  */
 export function householdDb(db: Db, householdId: string, actor: Actor, opts: HouseholdDbOptions = {}) {
+  assertActorShape(actor);
   const ctx: Ctx = { db, householdId, actor, now: opts.now ?? (() => new Date().toISOString()), newId: opts.newId ?? nextId };
   inTransaction(ctx, (tx) => {
     if (!tx.select().from(t.household).where(eq(t.household.id, householdId)).get()) throw new LedgerError("not_found", `Household ${householdId} not found.`);
@@ -44,7 +45,7 @@ export function householdDb(db: Db, householdId: string, actor: Actor, opts: Hou
     confirmEntry: (id: string) => entries.confirmEntry(ctx, id),
     discardEntry: (id: string) => entries.discardEntry(ctx, id),
     deleteEntry: (id: string) => entries.deleteEntry(ctx, id),
-    restoreEntry: (id: string) => entries.restoreEntry(ctx, id),
+    restoreEntry: (id: string, opts?: { duplicateReason?: string }) => entries.restoreEntry(ctx, id, opts),
     linkSchedule: (id: string, scheduleId: string, dueDate?: string) => entries.linkSchedule(ctx, id, scheduleId, dueDate),
     unlinkSchedule: (id: string) => entries.unlinkSchedule(ctx, id),
     checkYnabTransactions: (ids: string[]) => entries.checkYnabTransactions(ctx, ids),
@@ -54,12 +55,13 @@ export function householdDb(db: Db, householdId: string, actor: Actor, opts: Hou
     deleteNote: (noteId: string) => notes.delete(ctx, noteId),
     raiseFlag: (entryId: string, note: string) => flags.raise(ctx, entryId, note),
     resolveFlag: (entryId: string, opts: { note?: string } = {}) => flags.resolve(ctx, entryId, opts),
-    getBalance: () => getBalance(ctx),
+    getBalance: (opts?: { assumeConfirmed?: string[] }) => getBalance(ctx, opts),
     search: (q: SearchQuery = {}) => search(ctx, q),
     listCategories: (opts?: { includeArchived?: boolean }) => categories.list(ctx, opts),
     createCategory: (input: Parameters<typeof categories.create>[1]) => categories.create(ctx, input),
     editCategory: (id: string, patch: Parameters<typeof categories.edit>[2]) => categories.edit(ctx, id, patch),
     archiveCategory: (id: string) => categories.archive(ctx, id),
+    unarchiveCategory: (id: string) => categories.unarchive(ctx, id),
   };
 }
 

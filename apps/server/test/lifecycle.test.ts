@@ -141,3 +141,118 @@ describe("linking to a Schedule", () => {
     expect(refusal(() => w.avery.linkSchedule(s.id, sid)).code).toBe("wrong_kind");
   });
 });
+
+describe("the paying Person", () => {
+  it("must belong to the payer Party, on create and edit", () => {
+    const { w, base } = setup();
+    expect(refusal(() => w.avery.createExpense({ ...base, paidByPersonId: w.person("Casey") })).code).toBe("invalid_input");
+    const e = w.avery.createExpense({ ...base, paidByPersonId: w.person("Blake") });
+    expect(e.paidByPersonId).toBe(w.person("Blake"));
+    expect(refusal(() => w.avery.editEntry(e.id, { paidByPersonId: w.person("Casey") })).code).toBe("invalid_input");
+  });
+
+  it("is cleared when the payer changes without a new one, or replaced when given", () => {
+    const { w, base } = setup();
+    const e = w.avery.createExpense({ ...base, paidByPersonId: w.person("Avery") });
+    const cleared = w.avery.editEntry(e.id, { payerPartyId: w.hilltop, reapplyCategoryDefaults: true });
+    expect(cleared.paidByPersonId).toBeNull();
+    expect(w.avery.editEntry(e.id, { payerPartyId: w.riverside, reapplyCategoryDefaults: true, paidByPersonId: w.person("Blake") }).paidByPersonId).toBe(w.person("Blake"));
+    expect(refusal(() => w.avery.editEntry(e.id, { payerPartyId: w.hilltop, reapplyCategoryDefaults: true, paidByPersonId: w.person("Blake") })).code).toBe("invalid_input");
+  });
+});
+
+describe("inputs that would hit a database check", () => {
+  it("treats a blank YNAB id as none", () => {
+    const { w, base } = setup();
+    const e = w.avery.createExpense({ ...base, ynabTransactionId: "   " });
+    expect(e.ynabTransactionId).toBeNull();
+    w.avery.createExpense({ ...base, ynabTransactionId: "y1" });
+    expect(w.avery.editEntry(e.id, { ynabTransactionId: " " }).ynabTransactionId).toBeNull();
+    expect(w.avery.createSettlement({ date: "2026-01-30", amountCents: 100, payerPartyId: w.hilltop, payeePartyId: w.riverside, ynabTransactionId: "" }).ynabTransactionId).toBeNull();
+  });
+
+  it("refuses an unknown settlement method as invalid_input", () => {
+    const { w } = setup();
+    const bad = { date: "2026-01-30", amountCents: 100, payerPartyId: w.hilltop, payeePartyId: w.riverside };
+    expect(refusal(() => w.avery.createSettlement({ ...bad, method: "bitcoin" as never })).code).toBe("invalid_input");
+    const s = w.avery.createSettlement(bad);
+    expect(refusal(() => w.avery.editEntry(s.id, { settlementMethod: "bitcoin" as never })).code).toBe("invalid_input");
+  });
+});
+
+describe("History of status changes", () => {
+  it("records confirm and discard with actor, channel and before/after", () => {
+    const { w, base, agent } = setup();
+    const d = agent.createExpense(base);
+    const confirmed = w.as("Blake").confirmEntry(d.id);
+    const d2 = agent.createExpense(base);
+    agent.discardEntry(d2.id);
+    const h1 = w.avery.getHistory({ kind: "entry", id: d.id });
+    expect(h1[0]).toMatchObject({ action: "create", channel: "mcp", actorPersonId: w.person("Casey") });
+    const confirm = h1[1]!;
+    expect(confirm).toMatchObject({ action: "confirm", channel: "ui", actorPersonId: w.person("Blake") });
+    expect(confirm.before).toMatchObject({ status: "draft", confirmedAt: null });
+    expect(confirm.after).toMatchObject({ status: "confirmed", confirmedAt: confirmed.confirmedAt, confirmedByPersonId: w.person("Blake") });
+    expect(confirm.before).not.toEqual(confirm.after);
+    const discard = w.avery.getHistory({ kind: "entry", id: d2.id })[1]!;
+    expect(discard).toMatchObject({ action: "discard", channel: "mcp", actorPersonId: w.person("Casey") });
+    expect(discard.before).toMatchObject({ deletedAt: null });
+    expect((discard.after as { deletedAt: string }).deletedAt).toBeTruthy();
+  });
+
+  it("uses one timestamp for the change and its History row", () => {
+    const { w, base } = setup();
+    const e = w.avery.createExpense(base);
+    const edited = w.avery.editEntry(e.id, { description: "later" });
+    const edit = w.avery.getHistory({ kind: "entry", id: e.id }).find((h) => h.action === "edit")!;
+    expect(edit.at).toBe(edited.updatedAt);
+  });
+});
+
+describe("refusals and no-ops leave nothing behind", () => {
+  it("a refused edit changes neither the Entry, its Shares nor History", () => {
+    const { w, base } = setup();
+    const e = w.avery.createExpense(base);
+    const before = w.avery.getEntry(e.id);
+    expect(refusal(() => w.avery.editEntry(e.id, { amountCents: 5000, description: "x", shares: { [w.hilltop]: { rule: "amount", amountCents: 9999 } } })).code).toBe("invalid_shares");
+    expect(w.avery.getEntry(e.id)).toEqual(before);
+  });
+
+  it("an edit that changes nothing writes no History row and keeps updatedAt", () => {
+    const { w, base } = setup();
+    const e = w.avery.createExpense(base);
+    const same = w.avery.editEntry(e.id, {});
+    w.avery.editEntry(e.id, { description: base.description, amountCents: base.amountCents, shares: { [w.hilltop]: half } });
+    expect(same.updatedAt).toBe(e.updatedAt);
+    expect(w.avery.getEntry(e.id).history.map((h) => h.action)).toEqual(["create"]);
+  });
+});
+
+describe("restoring over a conflict", () => {
+  it("is refused when the Due date was taken meanwhile", () => {
+    const { w, base, groceries } = setup();
+    const sid = insertSchedule(w.db, w.householdId, w.riverside, groceries.id);
+    const a = w.avery.createExpense({ ...base, scheduleId: sid, dueDate: "2026-01-01" });
+    w.avery.deleteEntry(a.id);
+    w.avery.createExpense({ ...base, scheduleId: sid, dueDate: "2026-01-01" });
+    expect(refusal(() => w.avery.restoreEntry(a.id)).code).toBe("schedule_due_taken");
+  });
+
+  it("can override a YNAB duplicate with a reason, recorded in History", () => {
+    const { w, base } = setup();
+    const e = w.avery.createExpense({ ...base, ynabTransactionId: "y1" });
+    w.avery.deleteEntry(e.id);
+    w.avery.createExpense({ ...base, ynabTransactionId: "y1" });
+    const restored = w.avery.restoreEntry(e.id, { duplicateReason: "two charges" });
+    expect(restored).toMatchObject({ deletedAt: null, duplicateReason: "two charges" });
+    expect(w.avery.getHistory({ kind: "entry", id: e.id }).at(-1)).toMatchObject({ action: "restore", reason: "two charges" });
+  });
+});
+
+describe("agents and linking", () => {
+  it("an agent cannot link a confirmed Entry", () => {
+    const { w, base, agent, groceries } = setup();
+    const sid = insertSchedule(w.db, w.householdId, w.riverside, groceries.id);
+    expect(refusal(() => agent.linkSchedule(w.avery.createExpense(base).id, sid)).code).toBe("not_a_draft");
+  });
+});
