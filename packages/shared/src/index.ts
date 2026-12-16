@@ -3,3 +3,7 @@ export { resolveShares } from "./shares";
 export type { ShareRule, ShareError, ResolveSharesInput, ResolveSharesResult } from "./shares";
 export { deriveBalances, balanceView } from "./balance";
 export type { BalanceEntry, ResolvedShare, PairBalance, BalanceViewRow } from "./balance";
+export { isDate, isDueDate, firstDueOnOrAfter, firstDueAfter, dueDatesFrom, nextDay, localToday } from "./due-dates";
+export type { DueRule } from "./due-dates";
+export { postable, describeSchedule } from "./schedule-plan";
+export type { EndCondition, ScheduleFacts, LinkedEntry, Posting, Remaining, ScheduleDescription } from "./schedule-plan";

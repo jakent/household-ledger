@@ -1,3 +1,4 @@
+import { isDueDate } from "@hl/shared";
 import { and, eq } from "drizzle-orm";
 import { LedgerError } from "../../errors";
 import type { Db } from "../client";
@@ -46,6 +47,13 @@ export function requireCategory(tx: Tx, ctx: Ctx, id: string) {
 export function requireSchedule(tx: Tx, ctx: Ctx, id: string) {
   const row = tx.select().from(t.schedule).where(and(eq(t.schedule.id, id), eq(t.schedule.householdId, ctx.householdId))).get();
   if (!row || row.deletedAt) throw notFound("Schedule", id);
+  return row;
+}
+
+/** The Schedule row, deleted or not (its History outlives it). */
+export function requireScheduleRowAnyState(tx: Tx, ctx: Ctx, id: string) {
+  const row = tx.select().from(t.schedule).where(and(eq(t.schedule.id, id), eq(t.schedule.householdId, ctx.householdId))).get();
+  if (!row) throw notFound("Schedule", id);
   return row;
 }
 
@@ -127,5 +135,14 @@ export function assertDate(date: string, field = "date") {
   const d = m ? new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!)) : null;
   if (!m || !d || d.toISOString().slice(0, 10) !== date) {
     throw new LedgerError("invalid_input", `${field} must be a real date written YYYY-MM-DD.`);
+  }
+}
+
+/** A Due date given for a Schedule must be a real one: on its day of the month, not before its first Due date. */
+export function assertDueDateOfSchedule(schedule: typeof t.schedule.$inferSelect, dueDate: string) {
+  if (!isDueDate(schedule, dueDate)) {
+    throw new LedgerError("invalid_due_date", `${dueDate} is not a Due date of that Schedule (day ${schedule.dayOfMonth} of the month, from ${schedule.firstDueDate}).`, {
+      scheduleId: schedule.id, dueDate,
+    });
   }
 }

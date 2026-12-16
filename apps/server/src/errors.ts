@@ -31,6 +31,9 @@ export const ERROR_CODES = [
   "actor_required",
   "category_archived",
   "category_in_use",
+  // Schedules (docs/spec/schedules.md)
+  "invalid_due_date",
+  "not_permitted",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

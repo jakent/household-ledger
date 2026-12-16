@@ -1,4 +1,4 @@
-import type { PairBalance, ShareRule } from "@hl/shared";
+import type { EndCondition, PairBalance, Posting, Remaining, ShareRule } from "@hl/shared";
 import type { StoredRule } from "../rules";
 
 export type Channel = (typeof CHANNELS)[number];
@@ -192,4 +192,68 @@ export interface LedgerBalance {
   pairs: PairBalance[];
   draftCount: number;
   openFlagCount: number;
+}
+
+export type { EndCondition };
+
+/** A Schedule as stored (and as History snapshots it): no derived values. */
+export interface ScheduleSnapshot {
+  id: string;
+  description: string;
+  amountCents: number;
+  payerPartyId: string;
+  categoryId: string;
+  dayOfMonth: number;
+  firstDueDate: string;
+  /** The earliest Due date the clock may post (docs/spec/schedules.md § post_from). */
+  postFrom: string;
+  end: EndCondition;
+  pausedAt: string | null;
+  /** Skipped Due dates, oldest first. */
+  skips: string[];
+  /** Rules for the non-paying Parties, by Party id. */
+  shares: SharesInput;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+/** A Schedule with everything derived from it and its linked Expenses. */
+export interface ScheduleView extends ScheduleSnapshot {
+  /** Sum of the confirmed, non-deleted linked Expenses as they now stand. */
+  paidSoFarCents: number;
+  ended: boolean;
+  /** The next Due date to post and its amount; null when paused or Ended. */
+  next: Posting | null;
+  remaining: Remaining;
+  projectedLastDate: string | null;
+  /** Every live Expense linked to the Schedule, oldest first. */
+  expenses: EntrySummary[];
+}
+
+export interface NewSchedule {
+  description: string;
+  amountCents: number;
+  payerPartyId: string;
+  categoryId: string;
+  /** 1 to 28. */
+  dayOfMonth: number;
+  /** The first Due date: on `dayOfMonth`. A date in the past is caught up by the clock. */
+  firstDueDate: string;
+  /** Omit to use the Category's defaults. */
+  shares?: SharesInput;
+  end?: EndCondition;
+}
+
+/** `undefined` leaves a field alone. */
+export interface SchedulePatch {
+  description?: string;
+  amountCents?: number;
+  payerPartyId?: string;
+  categoryId?: string;
+  dayOfMonth?: number;
+  /** Replaces every rule. A payer change needs it. */
+  shares?: SharesInput;
+  /** `{ kind: "none" }` removes the end condition. */
+  end?: EndCondition;
 }

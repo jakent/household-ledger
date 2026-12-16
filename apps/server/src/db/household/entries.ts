@@ -4,8 +4,8 @@ import { LedgerError } from "../../errors";
 import { columnsToRule, ruleToColumns } from "../rules";
 import * as t from "../schema";
 import {
-  assertAmount, assertDate, inTransaction, requireActorPerson, requireCategory, requireDraftIfAgent, requireEntryRow,
-  requireLiveEntryRow, requireParty, requirePayingPerson, requireSchedule, requireUsableCategory, type Ctx, type Tx,
+  assertAmount, assertDate, assertDueDateOfSchedule, inTransaction, requireActorPerson, requireCategory, requireDraftIfAgent, requireEntryRow,
+  requireLiveEntryRow, requireParty, requirePayingPerson, requireSchedule, requireScheduleRowAnyState, requireUsableCategory, type Ctx, type Tx,
 } from "./context";
 import { recordHistory, toHistoryView } from "./history";
 import { categoryRules, resolveOrThrow } from "./shares";
@@ -125,7 +125,7 @@ function changeEntry(tx: Tx, ctx: Ctx, id: string, action: Action, mutate: (at: 
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /** History rows of one subject; an Entry's include those of its Notes. */
-export function historyOf(tx: Tx, ctx: Ctx, kind: "entry" | "category", id: string): HistoryView[] {
+export function historyOf(tx: Tx, ctx: Ctx, kind: "entry" | "category" | "schedule", id: string): HistoryView[] {
   const noteIds = kind === "entry" ? tx.select({ id: t.note.id }).from(t.note).where(eq(t.note.entryId, id)).all().map((n) => n.id) : [];
   return tx.select().from(t.history)
     .where(and(
@@ -138,40 +138,43 @@ export function historyOf(tx: Tx, ctx: Ctx, kind: "entry" | "category", id: stri
     .orderBy(asc(t.history.at), asc(t.history.id)).all().map(toHistoryView);
 }
 
-export const entries = {
-  createExpense: (ctx: Ctx, input: NewExpense): EntryView =>
-    inTransaction(ctx, (tx) => {
-      assertAmount(input.amountCents);
-      assertDate(input.date);
-      requireParty(tx, ctx, input.payerPartyId);
-      if (input.paidByPersonId) requirePayingPerson(tx, ctx, input.paidByPersonId, input.payerPartyId);
-      if (input.categoryId) requireUsableCategory(tx, ctx, input.categoryId);
-      if (input.scheduleId) requireSchedule(tx, ctx, input.scheduleId);
-      if (input.dueDate) {
-        assertDate(input.dueDate, "dueDate");
-        if (!input.scheduleId) throw new LedgerError("invalid_input", "A Due date needs a Schedule.");
-      }
-      const rules = input.shares ?? (input.categoryId ? categoryRules(tx, input.categoryId) : null);
-      if (!rules) throw new LedgerError("no_shares_and_no_category", "Give Shares or a Category with default Shares.");
-      const owed = resolveOrThrow(tx, ctx, input.amountCents, input.payerPartyId, rules);
-      const ynab = ynabId(input.ynabTransactionId);
-      const reason = applyYnabRule(tx, ctx, ynab, input.duplicateReason);
-      assertDueDateFree(tx, input.scheduleId ?? null, input.dueDate ?? null);
+/** Writes an Expense and its History inside the caller's transaction: the one way an Expense is created. */
+export function insertExpense(tx: Tx, ctx: Ctx, input: NewExpense): EntryView {
+    assertAmount(input.amountCents);
+    assertDate(input.date);
+    requireParty(tx, ctx, input.payerPartyId);
+    if (input.paidByPersonId) requirePayingPerson(tx, ctx, input.paidByPersonId, input.payerPartyId);
+    if (input.categoryId) requireUsableCategory(tx, ctx, input.categoryId);
+    const schedule = input.scheduleId ? requireSchedule(tx, ctx, input.scheduleId) : null;
+    if (input.dueDate) {
+      assertDate(input.dueDate, "dueDate");
+      if (!schedule) throw new LedgerError("invalid_input", "A Due date needs a Schedule.");
+      assertDueDateOfSchedule(schedule, input.dueDate);
+    }
+    const rules = input.shares ?? (input.categoryId ? categoryRules(tx, input.categoryId) : null);
+    if (!rules) throw new LedgerError("no_shares_and_no_category", "Give Shares or a Category with default Shares.");
+    const owed = resolveOrThrow(tx, ctx, input.amountCents, input.payerPartyId, rules);
+    const ynab = ynabId(input.ynabTransactionId);
+    const reason = applyYnabRule(tx, ctx, ynab, input.duplicateReason);
+    assertDueDateFree(tx, input.scheduleId ?? null, input.dueDate ?? null);
 
-      const id = ctx.newId();
-      const fields = creationFields(ctx);
-      tx.insert(t.entry).values({
-        id, householdId: ctx.householdId, kind: "expense", payerPartyId: input.payerPartyId,
-        paidByPersonId: input.paidByPersonId ?? null, date: input.date, amountCents: input.amountCents,
-        description: input.description ?? "", categoryId: input.categoryId ?? null, scheduleId: input.scheduleId ?? null,
-        dueDate: input.dueDate ?? null, sourceChat: input.sourceChat ?? null, ynabTransactionId: ynab,
-        duplicateReason: reason, ...fields,
-      }).run();
-      insertShares(tx, id, shareRows(input.payerPartyId, rules, owed));
-      const after = loadEntryView(tx, ctx, id);
-      recordHistory(tx, ctx, { subjectKind: "entry", subjectId: id, action: "create", before: null, after, reason, at: fields.createdAt });
-      return after;
-    }),
+    const id = ctx.newId();
+    const fields = creationFields(ctx);
+    tx.insert(t.entry).values({
+      id, householdId: ctx.householdId, kind: "expense", payerPartyId: input.payerPartyId,
+      paidByPersonId: input.paidByPersonId ?? null, date: input.date, amountCents: input.amountCents,
+      description: input.description ?? "", categoryId: input.categoryId ?? null, scheduleId: input.scheduleId ?? null,
+      dueDate: input.dueDate ?? null, sourceChat: input.sourceChat ?? null, ynabTransactionId: ynab,
+      duplicateReason: reason, ...fields,
+    }).run();
+    insertShares(tx, id, shareRows(input.payerPartyId, rules, owed));
+    const after = loadEntryView(tx, ctx, id);
+    recordHistory(tx, ctx, { subjectKind: "entry", subjectId: id, action: "create", before: null, after, reason, at: fields.createdAt });
+    return after;
+}
+
+export const entries = {
+  createExpense: (ctx: Ctx, input: NewExpense): EntryView => inTransaction(ctx, (tx) => insertExpense(tx, ctx, input)),
 
   createSettlement: (ctx: Ctx, input: NewSettlement): EntryView =>
     inTransaction(ctx, (tx) => {
@@ -207,9 +210,10 @@ export const entries = {
       };
     }),
 
-  getHistory: (ctx: Ctx, subject: { kind: "entry" | "category"; id: string }): HistoryView[] =>
+  getHistory: (ctx: Ctx, subject: { kind: "entry" | "category" | "schedule"; id: string }): HistoryView[] =>
     inTransaction(ctx, (tx) => {
       if (subject.kind === "entry") requireEntryRow(tx, ctx, subject.id);
+      else if (subject.kind === "schedule") requireScheduleRowAnyState(tx, ctx, subject.id);
       else requireCategory(tx, ctx, subject.id);
       return historyOf(tx, ctx, subject.kind, subject.id);
     }),
@@ -366,8 +370,11 @@ export const entries = {
       const row = requireLiveEntryRow(tx, ctx, id);
       requireDraftIfAgent(ctx, row.status);
       if (row.kind !== "expense") throw new LedgerError("wrong_kind", "Only an Expense can be linked to a Schedule.");
-      requireSchedule(tx, ctx, scheduleId);
-      if (dueDate) assertDate(dueDate, "dueDate");
+      const schedule = requireSchedule(tx, ctx, scheduleId);
+      if (dueDate) {
+        assertDate(dueDate, "dueDate");
+        assertDueDateOfSchedule(schedule, dueDate);
+      }
       assertDueDateFree(tx, scheduleId, dueDate ?? null, id);
       return changeEntry(tx, ctx, id, "link", (at) => {
         tx.update(t.entry).set({ scheduleId, dueDate: dueDate ?? null, updatedAt: at }).where(eq(t.entry.id, id)).run();
