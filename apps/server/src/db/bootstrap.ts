@@ -35,3 +35,8 @@ export function createHousehold(db: Db, input: NewHousehold): CreatedHousehold {
   });
   return { householdId, parties, people };
 }
+
+/** Whether any Household exists: `create-household` makes the real one, once. */
+export function householdExists(db: Db): boolean {
+  return !!db.select({ id: t.household.id }).from(t.household).limit(1).get();
+}

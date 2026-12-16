@@ -1,0 +1,177 @@
+import { readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { Hono, type Context } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { z } from "zod";
+import { createAuth, type Auth } from "./auth";
+import type { Config } from "./config";
+import type { Db } from "./db/client";
+import { householdDb, type HouseholdDb } from "./db/household";
+import { LedgerError } from "./errors";
+import { accountRoutes } from "./http/account";
+import { toHttpError } from "./http/errors";
+
+const SESSION_COOKIE = "hl_session";
+const CHALLENGE_COOKIE = "hl_challenge";
+
+type Session = NonNullable<ReturnType<Auth["resolveSession"]>>;
+/** `session` and `hdb` are set only behind the session check: a `HouseholdDb` for the session's Person, acting through the UI. */
+export type Env = { Variables: { session: Session | null; hdb: HouseholdDb | undefined } };
+
+/**
+ * The only routes that answer without a session. Everything else under /api is
+ * default-deny; `routes.test.ts` fails if a route outside this list answers an
+ * anonymous request.
+ */
+export const PUBLIC_ROUTES = [
+  "GET /healthz",
+  "GET /api/auth/status",
+  "POST /api/auth/register/options",
+  "POST /api/auth/register/verify",
+  "POST /api/auth/login/options",
+  "POST /api/auth/login/verify",
+  "POST /api/auth/logout",
+] as const;
+
+export interface AppDeps {
+  config: Config;
+  db: Db;
+  /** Epoch milliseconds; a seam for tests. */
+  now?: () => number;
+  /** Receives one line per request: method, path, status, timing. */
+  log?: (line: string) => void;
+}
+
+const SetupIntent = z.object({ intent: z.literal("setup"), setupToken: z.string().default(""), partyId: z.string(), displayName: z.string().trim().min(1).max(60) });
+const InviteIntent = z.object({ intent: z.literal("invite"), token: z.string() });
+const RecoveryIntent = z.object({ intent: z.literal("recovery"), token: z.string() });
+const AddPasskeyIntent = z.object({ intent: z.literal("addPasskey") });
+const RegisterOptions = z.discriminatedUnion("intent", [SetupIntent, InviteIntent, RecoveryIntent, AddPasskeyIntent]);
+const RegisterVerify = z.object({ name: z.string().trim().min(1).max(60), response: z.looseObject({ id: z.string() }) });
+
+export function createApp({ config, db, now = Date.now, log = console.log }: AppDeps) {
+  const auth = createAuth({ db, config, now });
+  const app = new Hono<Env>();
+
+  app.use(async (c, next) => {
+    const start = performance.now();
+    await next();
+    log(`${c.req.method} ${c.req.path} ${c.res.status} ${Math.round(performance.now() - start)}ms`);
+  });
+  app.use(async (c, next) => {
+    await next();
+    c.header("X-Robots-Tag", "noindex");
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("Referrer-Policy", "same-origin");
+  });
+  app.onError((err, c) => {
+    const { status, body } = toHttpError(err);
+    if (status === 500) log(`error ${c.req.method} ${c.req.path}: ${err instanceof Error ? err.name : "unknown"}`);
+    return c.json(body, status as 400);
+  });
+
+  app.get("/healthz", (c) => {
+    db.$client.prepare("select 1").get();
+    return c.json({ ok: true });
+  });
+
+  const api = new Hono<Env>();
+  // Cookies ride along on cross-site requests; a write must come from this app's own origin.
+  api.use(async (c, next) => {
+    if (c.req.method !== "GET" && c.req.method !== "HEAD" && c.req.header("origin") !== config.origin) {
+      throw new LedgerError("not_permitted", "Requests must come from the app.");
+    }
+    await next();
+  });
+  api.use(async (c, next) => {
+    c.set("session", auth.resolveSession(getCookie(c, SESSION_COOKIE)));
+    await next();
+  });
+
+  api.get("/auth/status", (c) => c.json(auth.status()));
+
+  api.post("/auth/register/options", async (c) => {
+    const body = RegisterOptions.parse(await c.req.json().catch(() => ({})));
+    const { options, challengeId } = await auth.beginRegistration(body, c.get("session"));
+    setChallengeCookie(c, challengeId);
+    return c.json(options);
+  });
+
+  api.post("/auth/register/verify", async (c) => {
+    const body = RegisterVerify.parse(await c.req.json().catch(() => ({})));
+    const { session } = await auth.finishRegistration({
+      challengeId: takeChallengeCookie(c),
+      response: body.response as never,
+      name: body.name,
+      userAgent: c.req.header("user-agent") ?? "",
+    });
+    if (session) startSession(c, session);
+    return c.json({ ok: true });
+  });
+
+  api.post("/auth/login/options", async (c) => {
+    const { options, challengeId } = await auth.beginSignIn();
+    setChallengeCookie(c, challengeId);
+    return c.json(options);
+  });
+
+  api.post("/auth/login/verify", async (c) => {
+    const body = z.object({ response: z.looseObject({ id: z.string() }) }).parse(await c.req.json().catch(() => ({})));
+    const { session } = await auth.finishSignIn({ challengeId: takeChallengeCookie(c), response: body.response as never, userAgent: c.req.header("user-agent") ?? "" });
+    startSession(c, session);
+    return c.json({ ok: true });
+  });
+
+  api.post("/auth/logout", (c) => {
+    auth.endSession(getCookie(c, SESSION_COOKIE));
+    deleteCookie(c, SESSION_COOKIE, { path: "/", secure: config.secureCookies });
+    return c.json({ ok: true });
+  });
+
+  api.use(async (c, next) => {
+    const session = c.get("session");
+    if (!session) throw new LedgerError("unauthenticated", "Not signed in.");
+    c.set("hdb", householdDb(db, session.person.householdId, { personId: session.person.id, channel: "ui" }));
+    await next();
+  });
+
+  api.get("/me", (c) => {
+    const { person } = c.get("session")!;
+    const h = auth.household(person.householdId)!;
+    return c.json({ person, household: { id: h.id, name: h.name, timeZone: h.timeZone } });
+  });
+
+  api.get("/account/household", (c) => c.json(auth.household(c.get("session")!.person.householdId)));
+  api.route("/account", accountRoutes(auth, { clearSession: (c) => deleteCookie(c, SESSION_COOKIE, { path: "/", secure: config.secureCookies }) }));
+
+  api.all("*", () => {
+    throw new LedgerError("not_found", "No such route.");
+  });
+  app.route("/api", api);
+
+  // The web app: built files, and index.html for any client-side route. The bundle holds no data.
+  if (config.webDist) {
+    const root = resolve(config.webDist);
+    const indexHtml = readFileSync(join(root, "index.html"), "utf8");
+    app.use("/assets/*", serveStatic({ root: relative(process.cwd(), root), onFound: (_p, c) => void c.header("Cache-Control", "public, max-age=31536000, immutable") }));
+    app.use("*", serveStatic({ root: relative(process.cwd(), root) }));
+    app.get("*", (c) => {
+      c.header("Cache-Control", "no-cache");
+      return c.html(indexHtml);
+    });
+  }
+
+  function startSession(c: Context<Env>, s: { token: string; expiresAt: Date }) {
+    setCookie(c, SESSION_COOKIE, s.token, { path: "/", httpOnly: true, secure: config.secureCookies, sameSite: "Lax", expires: s.expiresAt });
+  }
+  function setChallengeCookie(c: Context<Env>, id: string) {
+    setCookie(c, CHALLENGE_COOKIE, id, { path: "/api/auth", httpOnly: true, secure: config.secureCookies, sameSite: "Strict", maxAge: 300 });
+  }
+  function takeChallengeCookie(c: Context<Env>) {
+    const id = getCookie(c, CHALLENGE_COOKIE);
+    deleteCookie(c, CHALLENGE_COOKIE, { path: "/api/auth", secure: config.secureCookies });
+    return id;
+  }
+  return app;
+}
