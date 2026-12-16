@@ -15,10 +15,11 @@ describe("PATCH /api/entries/:id", () => {
   });
 
   it("replaces Shares, and clears an optional field with null", async () => {
-    const { t, avery, expense } = await ledgerWorld();
-    const e = await expense(avery, { amountCents: 1000, sourceChat: "c" });
-    const edited = await (await avery.patch(`/api/entries/${e.id}`, { shares: { [t.hilltop]: { rule: "amount", amountCents: 100 } }, sourceChat: null, categoryId: null })).json();
-    expect(edited).toMatchObject({ sourceChat: null, categoryId: null });
+    const { t, avery, averyId, expense } = await ledgerWorld();
+    const e = await expense(avery, { amountCents: 1000, paidByPersonId: averyId });
+    expect(e.paidByPersonId).toBe(averyId);
+    const edited = await (await avery.patch(`/api/entries/${e.id}`, { shares: { [t.hilltop]: { rule: "amount", amountCents: 100 } }, paidByPersonId: null, categoryId: null })).json();
+    expect(edited).toMatchObject({ paidByPersonId: null, categoryId: null });
     expect(edited.shares.find((s: { partyId: string }) => s.partyId === t.hilltop).owedCents).toBe(100);
   });
 
@@ -113,29 +114,19 @@ describe("delete and restore", () => {
 });
 
 describe("YNAB duplicates", () => {
-  it("refuses a held YNAB id as 409 naming the holding Entry, and accepts it with a duplicateReason", async () => {
-    const { avery, expense } = await ledgerWorld();
-    const first = await expense(avery, { ynabTransactionId: "ynab-1" });
-    const res = await avery.post("/api/entries", { kind: "expense", date: "2026-12-01", amountCents: 8437, payerPartyId: first.payerPartyId, categoryId: first.categoryId, ynabTransactionId: "ynab-1" });
-    expect(res.status).toBe(409);
-    const body = await res.json();
-    expect(body).toMatchObject({ code: "duplicate_ynab_transaction", details: { entry: { id: first.id, amountCents: 8437 } } });
-    const again = await avery.post("/api/entries", { kind: "expense", date: "2026-12-01", amountCents: 8437, payerPartyId: first.payerPartyId, categoryId: first.categoryId, ynabTransactionId: "ynab-1", duplicateReason: "Two real purchases" });
-    expect(again.status).toBe(201);
-    expect(await again.json()).toMatchObject({ duplicateReason: "Two real purchases" });
-  });
-
-  it("a restore refused as a duplicate repeats with duplicateReason", async () => {
-    const { avery, expense } = await ledgerWorld();
-    const first = await expense(avery, { ynabTransactionId: "ynab-2" });
+  it("refuses a restore whose YNAB id is held as 409 naming the holder, and accepts it with a duplicateReason", async () => {
+    const { avery, draft } = await ledgerWorld();
+    // The YNAB id comes from an agent's Draft: a Person typing an Entry in has no Source.
+    const first = draft({ ynabTransactionId: "ynab-1", amountCents: 8437 });
+    await avery.post(`/api/entries/${first.id}/confirm`);
     await avery.delete(`/api/entries/${first.id}`);
-    await expense(avery, { ynabTransactionId: "ynab-2" });
+    const holder = draft({ ynabTransactionId: "ynab-1", amountCents: 8437 });
     const refused = await avery.post(`/api/entries/${first.id}/restore`);
     expect(refused.status).toBe(409);
-    expect(await code(refused)).toBe("duplicate_ynab_transaction");
-    const ok = await avery.post(`/api/entries/${first.id}/restore`, { duplicateReason: "Both are real" });
+    expect(await refused.json()).toMatchObject({ code: "duplicate_ynab_transaction", details: { entry: { id: holder.id, amountCents: 8437 } } });
+    const ok = await avery.post(`/api/entries/${first.id}/restore`, { duplicateReason: "Two real purchases" });
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toMatchObject({ deletedAt: null, duplicateReason: "Both are real" });
+    expect(await ok.json()).toMatchObject({ deletedAt: null, duplicateReason: "Two real purchases", ynabTransactionId: "ynab-1" });
   });
 
   it("refuses an unknown field on restore", async () => {
@@ -275,5 +266,21 @@ describe("Balance and Needs a look", () => {
     expect(n.flagged.map((e: { id: string }) => e.id)).toEqual([flagged.id]);
     expect(JSON.stringify(n)).not.toContain(quiet.id);
     void half;
+  });
+});
+
+describe("a Person's Entries have no Source", () => {
+  const SOURCE = [{ sourceChat: "chat" }, { ynabTransactionId: "y1" }, { duplicateReason: "why" }];
+  it.each(SOURCE)("refuses %j on a new Expense, a new Settlement and an edit as 400", async (extra) => {
+    const { t, avery, expense } = await ledgerWorld();
+    const e = await expense();
+    const expenseRes = await avery.post("/api/entries", { kind: "expense", date: "2026-12-01", amountCents: 100, payerPartyId: t.riverside, categoryId: e.categoryId, ...extra });
+    const settlementRes = await avery.post("/api/entries", { kind: "settlement", date: "2026-12-01", amountCents: 100, payerPartyId: t.hilltop, payeePartyId: t.riverside, ...extra });
+    const patchRes = await avery.patch(`/api/entries/${e.id}`, extra);
+    for (const res of [expenseRes, settlementRes, patchRes]) {
+      expect(res.status).toBe(400);
+      expect(await code(res)).toBe("invalid_input");
+    }
+    expect((await (await avery.get("/api/entries")).json()).entries).toHaveLength(1);
   });
 });

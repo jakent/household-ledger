@@ -39,6 +39,8 @@ export const ERROR_CODES = [
   "invite_unusable",
   "last_passkey",
   "already_set_up",
+  // Added by the HTTP adapter (docs/spec/api.md)
+  "unsupported_media_type",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

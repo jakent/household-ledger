@@ -1,9 +1,13 @@
-import type { EndCondition, PairBalance, Posting, Remaining } from "@hl/shared";
+import type {
+  BalanceQuery, CategoryListQuery, CategoryPatch as CategoryPatchBody, EndCondition, EntryPatch as EntryPatchBody, EntrySearchQuery, NewCategory as NewCategoryBody,
+  NewExpense as NewExpenseBody, NewSettlement as NewSettlementBody, PairBalance, Posting, Remaining,
+} from "@hl/shared";
+import type { z } from "zod";
 
 // The shapes the API returns live in @hl/shared, so the web app sees what the services return.
 export { CHANNELS, SETTLEMENT_METHODS } from "@hl/shared";
 export type {
-  Channel, CategoryView, EntryDetail, EntryKind, EntryStatus, EntrySummary, EntryView, FlagView, HistoryView, LedgerBalance, NoteView,
+  Channel, CategoryView, ConfirmResult, EntryDetail, EntryKind, EntryStatus, EntrySummary, EntryView, FlagView, HistoryView, LedgerBalance, NeedsALook, NoteView,
   SearchResult, SettlementMethod, ShareView, SharesInput, StoredRule,
 } from "@hl/shared";
 import type { Channel, EntryKind, EntryStatus, EntrySummary, EntryView, SettlementMethod, SharesInput } from "@hl/shared";
@@ -18,70 +22,29 @@ export type Actor =
   | { channel: "mcp"; personId: string; agentName: string }
   | { channel: "schedule" | "import"; personId: null };
 
-export interface NewExpense {
-  date: string;
-  amountCents: number;
-  description?: string;
-  payerPartyId: string;
-  paidByPersonId?: string;
-  categoryId?: string;
-  /** Omit to use the Category's defaults. */
-  shares?: SharesInput;
-  scheduleId?: string;
-  dueDate?: string;
+/**
+ * What a write or a search is given. The shapes are the JSON API's zod schemas
+ * (packages/shared/src/api.ts), so a renamed field fails typecheck on both sides.
+ * The Source fields are not in those schemas: a Person's entries have no Source
+ * (GLOSSARY), so only an agent or an import supplies them, and the service
+ * refuses them from the UI (`refuseSourceFromUi`).
+ */
+interface SourceFields {
   sourceChat?: string;
   ynabTransactionId?: string;
   duplicateReason?: string;
 }
 
-export interface NewSettlement {
-  date: string;
-  amountCents: number;
-  payerPartyId: string;
-  payeePartyId: string;
-  method?: SettlementMethod;
-  description?: string;
-  sourceChat?: string;
-  ynabTransactionId?: string;
-  duplicateReason?: string;
-}
-
+export type NewExpense = Omit<z.output<typeof NewExpenseBody>, "kind"> & SourceFields;
+export type NewSettlement = Omit<z.output<typeof NewSettlementBody>, "kind"> & SourceFields;
 /** `undefined` leaves a field alone; `null` clears an optional one. */
-export interface EntryPatch {
-  date?: string;
-  amountCents?: number;
-  description?: string;
-  payerPartyId?: string;
-  paidByPersonId?: string | null;
-  categoryId?: string | null;
-  /** Expense: replaces every Share. */
-  shares?: SharesInput;
-  /** Expense: after a payer change, take the Shares from the Category's defaults instead of `shares`. */
-  reapplyCategoryDefaults?: boolean;
-  payeePartyId?: string;
-  settlementMethod?: SettlementMethod | null;
-  sourceChat?: string | null;
-  ynabTransactionId?: string | null;
-  duplicateReason?: string;
-}
-
-export interface SearchQuery {
-  text?: string;
-  kind?: EntryKind;
-  status?: EntryStatus;
-  hasOpenFlag?: boolean;
-  hasSourceAgent?: boolean;
-  hasNotes?: boolean;
-  categoryId?: string;
-  scheduleId?: string;
-  /** Inclusive, YYYY-MM-DD. */
-  dateFrom?: string;
-  dateTo?: string;
-  includeDeleted?: boolean;
-  cursor?: string;
-  /** Default 50, at most 200. */
-  limit?: number;
-}
+export type EntryPatch = z.output<typeof EntryPatchBody> & { sourceChat?: string | null; ynabTransactionId?: string | null; duplicateReason?: string };
+/** Limit defaults to 50; 1 to 200. */
+export type SearchQuery = z.output<typeof EntrySearchQuery>;
+export type BalanceOptions = z.output<typeof BalanceQuery>;
+export type NewCategory = z.output<typeof NewCategoryBody>;
+export type CategoryPatch = z.output<typeof CategoryPatchBody>;
+export type CategoryListOptions = z.output<typeof CategoryListQuery>;
 
 export type { EndCondition };
 

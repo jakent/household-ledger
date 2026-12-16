@@ -69,7 +69,7 @@ describe("cross-Household safety", () => {
   it("never leaks the other Household through reads", () => {
     const { w, other, mine, myDraft } = setup();
     other.hdb.raiseFlag(other.entry.id, "other flag");
-    other.hdb.createExpense({ date: "2026-01-04", amountCents: 1000, payerPartyId: other.elm, categoryId: other.category.id, ynabTransactionId: "other-y" });
+    householdDb(w.db, other.householdId, { personId: null, channel: "import" }).createExpense({ date: "2026-01-04", amountCents: 1000, payerPartyId: other.elm, categoryId: other.category.id, ynabTransactionId: "other-y" });
     expect(w.avery.listCategories().map((c) => c.id)).not.toContain(other.category.id);
     expect(w.avery.search({}).entries.map((e) => e.id).sort()).toEqual([mine.id, myDraft.id].sort());
     expect(w.avery.search({ categoryId: other.category.id }).entries).toEqual([]);

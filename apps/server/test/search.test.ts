@@ -23,7 +23,7 @@ describe("search text", () => {
 
   it("matches Category name, paying Party, source chat, live Note body, Note author, amount and date", () => {
     const { w, utilities, mk, ids } = setup();
-    const e = mk({ categoryId: utilities.id, payerPartyId: w.hilltop, sourceChat: "December YNAB review", amountCents: 14237, date: "2026-12-12" });
+    const e = w.as("Casey", "mcp", "Claude").createExpense({ categoryId: utilities.id, payerPartyId: w.hilltop, sourceChat: "December YNAB review", amountCents: 14237, date: "2026-12-12" });
     w.as("Blake").addNote(e.id, "water heater");
     const gone = w.as("Blake").addNote(e.id, "secretword");
     w.as("Blake").deleteNote(gone.id);

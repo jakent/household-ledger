@@ -120,3 +120,44 @@ export interface LedgerBalance {
   draftCount: number;
   openFlagCount: number;
 }
+
+/** What one Draft or open-Flag Entry list returns: newest first, at most 200 of each. */
+export interface NeedsALook {
+  drafts: EntryView[];
+  flagged: EntryView[];
+}
+
+/** One id of a batch confirm: the Entry as confirmed, or why that one was refused (the rest still ran). */
+export type ConfirmResult = { id: string; entry: EntryView } | { id: string; error: { code: string; message: string; details: Record<string, unknown> } };
+
+/** Text size 0 to 3, bold and contrast, saved on the Person. */
+export interface DisplayPreferences {
+  textSize: number;
+  bold: boolean;
+  highContrast: boolean;
+}
+
+export interface PartyView {
+  id: string;
+  name: string;
+  people: { id: string; displayName: string }[];
+}
+
+/** The Household with its Parties and their active People. */
+export interface HouseholdView {
+  id: string;
+  name: string;
+  timeZone: string;
+  parties: PartyView[];
+}
+
+/** `GET /api/household`: the Household and its Categories that are not archived. */
+export interface HouseholdWithCategories extends HouseholdView {
+  categories: CategoryView[];
+}
+
+/** `GET /api/me`: who is signed in and the Household's name and time zone. */
+export interface MeView {
+  person: { id: string; householdId: string; partyId: string; displayName: string };
+  household: { id: string; name: string; timeZone: string };
+}

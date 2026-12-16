@@ -1,7 +1,6 @@
-import type { ShareRule } from "@hl/shared";
+import type { ShareRule, StoredRule } from "@hl/shared";
 
-/** A rule as stored: the payer's Share row (and only it) is the `remainder`. */
-export type StoredRule = ShareRule | "remainder";
+export type { StoredRule };
 
 export interface RuleColumns {
   rule: "fraction" | "amount" | "remainder";

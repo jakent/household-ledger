@@ -5,7 +5,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
-import { createAuth, type Identity } from "./auth";
+import type { MeView } from "@hl/shared";import { createAuth, type Identity } from "./auth";
 import type { Config } from "./config";
 import type { Db } from "./db/client";
 import { householdDb, type HouseholdDb } from "./db/household";
@@ -157,7 +157,8 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
   api.get("/me", (c) => {
     const { person } = c.get("session")!;
     const h = accounts.household(person.householdId)!;
-    return c.json({ person, household: { id: h.id, name: h.name, timeZone: h.timeZone } });
+    const me: MeView = { person, household: { id: h.id, name: h.name, timeZone: h.timeZone } };
+    return c.json(me);
   });
 
   api.get("/account/household", (c) => c.json(accounts.household(c.get("session")!.person.householdId)));

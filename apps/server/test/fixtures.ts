@@ -34,6 +34,8 @@ export function makeWorld() {
     as,
     /** Avery in the UI. */
     get avery() { return as("Avery"); },
+    /** The CSV import: the one ui-free writer that may set a Source on a confirmed Entry. */
+    get importer() { return as(null, "import"); },
     now,
     setToday,
   };

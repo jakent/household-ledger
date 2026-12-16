@@ -5,18 +5,16 @@ import { columnsToRule, ruleToColumns } from "../rules";
 import * as t from "../schema";
 import {
   assertAmount, assertDate, assertDueDateOfSchedule, inTransaction, requireActorPerson, requireCategory, requireDraftIfAgent, requireEntryRow,
-  requireLiveEntryRow, requireParty, requirePayingPerson, requireSchedule, requireScheduleRowAnyState, requireUsableCategory, type Ctx, type Tx,
+  requireLiveEntryRow, refuseSourceFromUi, requireParty, requirePayingPerson, requireSchedule, requireScheduleRowAnyState, requireUsableCategory, type Ctx, type Tx,
 } from "./context";
 import { recordHistory, toHistoryView } from "./history";
 import { categoryRules, resolveOrThrow } from "./shares";
 import {
-  SETTLEMENT_METHODS, type EntryDetail, type EntryPatch, type EntrySummary, type EntryView, type HistoryView, type NewExpense,
+  SETTLEMENT_METHODS, type ConfirmResult, type EntryDetail, type EntryPatch, type EntrySummary, type EntryView, type HistoryView, type NewExpense,
   type NewSettlement, type SettlementMethod, type ShareView, type SharesInput,
 } from "./types";
 import { trackEnded } from "./schedules";
 import { loadEntryView, toFlagView, toNoteView, toSummary } from "./views";
-
-export type ConfirmResult = { id: string; entry: EntryView } | { id: string; error: { code: string; message: string; details: Record<string, unknown> } };
 
 type Action = (typeof t.history.$inferInsert)["action"];
 
@@ -147,6 +145,7 @@ export function historyOf(tx: Tx, ctx: Ctx, kind: "entry" | "category" | "schedu
  * is why this is not on `HouseholdDb` and stays out of `index.ts`.
  */
 export function insertExpense(tx: Tx, ctx: Ctx, input: NewExpense): EntryView {
+    refuseSourceFromUi(ctx, input);
     assertAmount(input.amountCents);
     assertDate(input.date);
     requireParty(tx, ctx, input.payerPartyId);
@@ -185,6 +184,7 @@ export const entries = {
 
   createSettlement: (ctx: Ctx, input: NewSettlement): EntryView =>
     inTransaction(ctx, (tx) => {
+      refuseSourceFromUi(ctx, input);
       assertAmount(input.amountCents);
       assertDate(input.date);
       assertMethod(input.method);
@@ -248,6 +248,7 @@ export const entries = {
     inTransaction(ctx, (tx) => trackEnded(tx, ctx, [scheduleOf(tx, id)], () => {
       const row = requireLiveEntryRow(tx, ctx, id);
       requireDraftIfAgent(ctx, row.status);
+      refuseSourceFromUi(ctx, patch);
       const current = loadEntryView(tx, ctx, id);
       const expense = row.kind === "expense";
       if (!expense && (patch.shares || patch.reapplyCategoryDefaults || patch.categoryId !== undefined)) {

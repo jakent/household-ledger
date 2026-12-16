@@ -1,4 +1,4 @@
-import { CategoryListQuery, CategoryPatch, DisplayPreferencesPatch, NewCategory } from "@hl/shared";
+import { type HouseholdWithCategories, CategoryListQuery, CategoryPatch, DisplayPreferencesPatch, NewCategory } from "@hl/shared";
 import { Hono, type Context } from "hono";
 import type { Env } from "../app";
 import type { Accounts } from "../auth";
@@ -10,7 +10,10 @@ export function householdRoutes(accounts: Accounts) {
   const person = (c: Context<Env>) => c.get("session")!.person;
   const hdb = (c: Context<Env>) => c.get("hdb")!;
 
-  r.get("/household", (c) => c.json({ ...accounts.household(person(c).householdId), categories: hdb(c).listCategories() }));
+  r.get("/household", (c) => {
+    const household: HouseholdWithCategories = { ...accounts.household(person(c).householdId)!, categories: hdb(c).listCategories() };
+    return c.json(household);
+  });
 
   r.get("/me/preferences", (c) => c.json(accounts.displayPreferences(person(c).id)));
   r.patch("/me/preferences", async (c) => c.json(accounts.setDisplayPreferences(person(c).id, await parseBody(c, DisplayPreferencesPatch))));

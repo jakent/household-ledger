@@ -5,17 +5,20 @@
  * ids are strings. Vocabulary is GLOSSARY.md's.
  */
 import { z } from "zod";
+import { isDate } from "./due-dates";
+import { MAX_AMOUNT_CENTS, MAX_FRACTION_TERM, MAX_PAGE } from "./limits";
 
 const id = z.string().min(1);
-const cents = z.number().int();
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.");
+/** An Entry's amount: positive, within the limit. */
+const cents = z.number().int().min(1).max(MAX_AMOUNT_CENTS);
+const date = z.string().refine(isDate, "Use a real date written YYYY-MM-DD.");
 
 export const SETTLEMENT_METHODS = ["venmo", "zelle", "cash", "other"] as const;
 
 // Household
 export const ShareRuleInput = z.discriminatedUnion("rule", [
-  z.strictObject({ rule: z.literal("fraction"), numerator: z.number().int(), denominator: z.number().int() }),
-  z.strictObject({ rule: z.literal("amount"), amountCents: cents }),
+  z.strictObject({ rule: z.literal("fraction"), numerator: z.number().int().min(0).max(MAX_FRACTION_TERM), denominator: z.number().int().min(1).max(MAX_FRACTION_TERM) }),
+  z.strictObject({ rule: z.literal("amount"), amountCents: z.number().int().min(0).max(MAX_AMOUNT_CENTS) }),
 ]);
 /** A rule for each non-paying Party, by Party id. */
 export const SharesBody = z.record(id, ShareRuleInput);
@@ -25,7 +28,6 @@ export const DisplayPreferencesPatch = z.strictObject({
   bold: z.boolean().optional(),
   highContrast: z.boolean().optional(),
 });
-export type DisplayPreferences = { textSize: number; bold: boolean; highContrast: boolean };
 
 // Categories
 const categoryName = z.string().trim().min(1).max(60);
@@ -47,9 +49,6 @@ export const NewExpense = z.strictObject({
   shares: SharesBody.optional(),
   scheduleId: id.optional(),
   dueDate: date.optional(),
-  sourceChat: text.optional(),
-  ynabTransactionId: text.optional(),
-  duplicateReason: text.optional(),
 });
 export const NewSettlement = z.strictObject({
   kind: z.literal("settlement"),
@@ -59,9 +58,6 @@ export const NewSettlement = z.strictObject({
   payeePartyId: id,
   method: z.enum(SETTLEMENT_METHODS).optional(),
   description: text.optional(),
-  sourceChat: text.optional(),
-  ynabTransactionId: text.optional(),
-  duplicateReason: text.optional(),
 });
 export const NewEntry = z.discriminatedUnion("kind", [NewExpense, NewSettlement]);
 
@@ -80,7 +76,7 @@ export const EntrySearchQuery = z.strictObject({
   dateTo: date.optional(),
   includeDeleted: flag.optional(),
   cursor: text.optional(),
-  limit: z.coerce.number().int().optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_PAGE).optional(),
 });
 
 /** `null` clears an optional field; an absent one is left alone. */
@@ -97,11 +93,8 @@ export const EntryPatch = z.strictObject({
   reapplyCategoryDefaults: z.boolean().optional(),
   payeePartyId: id.optional(),
   settlementMethod: z.enum(SETTLEMENT_METHODS).nullable().optional(),
-  sourceChat: text.nullable().optional(),
-  ynabTransactionId: text.nullable().optional(),
-  duplicateReason: text.optional(),
 });
-export const ConfirmEntries = z.strictObject({ ids: z.array(id).min(1).max(200) });
+export const ConfirmEntries = z.strictObject({ ids: z.array(id).min(1).max(MAX_PAGE) });
 export const RestoreEntry = z.strictObject({ duplicateReason: text.optional() });
 export const LinkSchedule = z.strictObject({ scheduleId: id, dueDate: date.optional() });
 
@@ -113,5 +106,5 @@ export const ResolveFlag = z.strictObject({ note: text.optional() });
 // Balance
 export const BalanceQuery = z.strictObject({
   /** Ids of Drafts to count as confirmed, comma separated: a preview, nothing is written. */
-  assumeConfirmed: text.transform((v) => v.split(",").filter(Boolean)).optional(),
+  assumeConfirmed: text.transform((v) => v.split(",").filter(Boolean)).pipe(z.array(id).max(MAX_PAGE)).optional(),
 });

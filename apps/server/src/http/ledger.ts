@@ -14,8 +14,13 @@ export function ledgerRoutes() {
 
   r.get("/entries", (c) => c.json(hdb(c).search(parseQuery(c, EntrySearchQuery))));
   r.post("/entries", async (c) => {
-    const { kind, ...input } = await parseBody(c, NewEntry);
-    return c.json(kind === "expense" ? hdb(c).createExpense(input as never) : hdb(c).createSettlement(input as never), 201);
+    const body = await parseBody(c, NewEntry);
+    if (body.kind === "expense") {
+      const { kind: _expense, ...input } = body;
+      return c.json(hdb(c).createExpense(input), 201);
+    }
+    const { kind: _settlement, ...input } = body;
+    return c.json(hdb(c).createSettlement(input), 201);
   });
   r.post("/entries/confirm", async (c) => c.json({ results: hdb(c).confirmEntries((await parseBody(c, ConfirmEntries)).ids) }));
   r.get("/entries/:id", (c) => c.json(hdb(c).getEntry(id(c))));
