@@ -1,0 +1,52 @@
+import { z } from "zod";
+
+/** Per-deployment configuration, read from the environment (docs/spec/server.md § Config). */
+const Env = z.object({
+  DATABASE_PATH: z.string().min(1),
+  PORT: z.coerce.number().int().positive().default(8080),
+  /** The one origin the app is served from, e.g. https://ledger.example.com; also the WebAuthn origin. */
+  ORIGIN: z.url(),
+  /** WebAuthn relying-party id: defaults to ORIGIN's hostname; may be a parent domain of it. */
+  RP_ID: z.string().min(1).optional(),
+  /** Registers the first Person of a fresh Household. Unused once a Person exists. */
+  SETUP_TOKEN: z.string().min(16).optional(),
+  /** Directory of the built web app. Absent in dev (Vite serves it). */
+  WEB_DIST: z.string().min(1).optional(),
+  MIGRATIONS_DIR: z.string().min(1).optional(),
+});
+
+export interface Config {
+  databasePath: string;
+  port: number;
+  origin: string;
+  rpId: string;
+  /** Cookies get `Secure` everywhere except plain-http localhost. */
+  secureCookies: boolean;
+  setupToken: string | undefined;
+  webDist: string | undefined;
+  migrationsDir: string | undefined;
+}
+
+/** Validates `env` (injectable for tests). Errors name the wrong settings, never their values. */
+export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
+  const parsed = Env.safeParse(env);
+  const problems = parsed.success ? [] : parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+  if (parsed.success) {
+    const { hostname } = new URL(parsed.data.ORIGIN);
+    const rp = parsed.data.RP_ID;
+    if (rp && hostname !== rp && !hostname.endsWith(`.${rp}`)) problems.push("RP_ID: must be ORIGIN's hostname or a parent domain of it");
+  }
+  if (!parsed.success || problems.length) throw new Error(`Invalid configuration:\n  ${problems.join("\n  ")}`);
+  const e = parsed.data;
+  const url = new URL(e.ORIGIN);
+  return {
+    databasePath: e.DATABASE_PATH,
+    port: e.PORT,
+    origin: url.origin,
+    rpId: e.RP_ID ?? url.hostname,
+    secureCookies: !(url.protocol === "http:" && url.hostname === "localhost"),
+    setupToken: e.SETUP_TOKEN,
+    webDist: e.WEB_DIST,
+    migrationsDir: e.MIGRATIONS_DIR,
+  };
+}

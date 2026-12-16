@@ -58,10 +58,12 @@ Indexes:
 
 | Table | Columns |
 |---|---|
-| `passkey` | id (credential id), person_id, public_key, counter, transports, name, created_at, last_used_at |
+| `passkey` | id (credential id), person_id, public_key, counter, transports, name, created_at, last_used_at, added_via_invite_id (the recovery link that added it; null otherwise) |
 | `session` | token_hash PK, person_id, passkey_id, label, created_at, last_used_at, expires_at |
 | `agent_token` | id, person_id, name, token_hash, created_at, last_used_at, revoked_at |
 | `invite` | id, token_hash, household_id, party_id, person_id (set for a recovery link), display_name, kind (`invite` | `recovery` | `operator_recovery`), created_by_person_id (null for operator), expires_at, used_at, cancelled_at |
+
+`authDb` owns these tables and also writes `person` for creation and deactivation (an exception to one owner per table, documented in [auth.md](auth.md#modules)).
 
 ## Never stored
 

@@ -31,6 +31,12 @@ export const ERROR_CODES = [
   "actor_required",
   "category_archived",
   "category_in_use",
+  // Added by auth (docs/spec/auth.md)
+  "unauthenticated",
+  "not_permitted",
+  "invite_unusable",
+  "last_passkey",
+  "already_set_up",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

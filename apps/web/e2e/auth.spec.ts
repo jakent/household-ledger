@@ -1,0 +1,51 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/** Chromium's virtual authenticator stands in for a phone's passkey: no test-only server code. */
+async function addVirtualAuthenticator(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  });
+}
+
+test("the first Person registers with the setup token, signs out and back in, and invites a second Person by a fragment link", async ({ page, browser, baseURL }) => {
+  await addVirtualAuthenticator(page);
+  await page.goto("/");
+  await expect(page.getByText("Not signed in")).toBeVisible();
+
+  await page.getByLabel("Setup token").fill("e2e-setup-token-0123456789");
+  await expect(page.getByLabel("Party")).toHaveCount(0); // the Party names go only to whoever holds the token
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Your name").fill("Avery");
+  await page.getByLabel("Party").selectOption({ label: "Riverside" });
+  await page.getByRole("button", { name: "Register" }).click();
+  await expect(page.getByText("Signed in as Avery")).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText("Signed in as Avery")).toBeVisible();
+  await expect(page.getByLabel("Setup token")).toHaveCount(0); // setup closes once a Person exists
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByText("Not signed in")).toBeVisible();
+
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("Signed in as Avery")).toBeVisible();
+
+  // An Invite link carries its token in the fragment, which the page removes.
+  const res = await page.request.post("/api/account/invites", { headers: { origin: baseURL! }, data: { partyId: (await (await page.request.get("/api/account/household")).json()).parties[1].id, displayName: "Casey" } });
+  expect(res.status()).toBe(201);
+  const { link } = await res.json();
+  expect(link).toMatch(/\/join#token=/);
+
+  const casey = await browser.newContext();
+  const phone = await casey.newPage();
+  await addVirtualAuthenticator(phone);
+  await phone.goto(link);
+  await expect(phone.getByRole("heading", { name: "Join the Household" })).toBeVisible();
+  expect(phone.url()).not.toContain("token");
+  expect(phone.url()).not.toContain("#");
+  await phone.getByRole("button", { name: "Join" }).click();
+  await expect(phone.getByText("Signed in as Casey")).toBeVisible();
+  await casey.close();
+});
