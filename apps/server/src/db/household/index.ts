@@ -10,7 +10,7 @@ import { assertActorShape, requirePerson, inTransaction, type Ctx } from "./cont
 import { entries } from "./entries";
 import { schedules } from "./schedules";
 import { flags, notes } from "./notes-flags";
-import type { Actor, EntryPatch, NewSchedule, SchedulePatch, SearchQuery } from "./types";
+import type { Actor, DraftPatch, EntryPatch, NewSchedule, SchedulePatch, SearchQuery } from "./types";
 
 export type * from "./types";
 export { postDue } from "./posting";
@@ -45,6 +45,7 @@ export function householdDb(db: Db, householdId: string, actor: Actor, opts: Hou
     getEntry: (id: string) => entries.getEntry(ctx, id),
     getHistory: (subject: { kind: "entry" | "category" | "schedule"; id: string }) => entries.getHistory(ctx, subject),
     editEntry: (id: string, patch: EntryPatch) => entries.editEntry(ctx, id, patch),
+    editDraft: (id: string, patch: DraftPatch) => entries.editDraft(ctx, id, patch),
     confirmEntry: (id: string) => entries.confirmEntry(ctx, id),
     discardEntry: (id: string) => entries.discardEntry(ctx, id),
     deleteEntry: (id: string) => entries.deleteEntry(ctx, id),

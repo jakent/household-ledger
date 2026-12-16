@@ -55,10 +55,12 @@ export function renderPreview({ entry, parties, people, categories, schedule, ba
   const lines: string[] = [];
   const warnings: PreviewWarning[] = [];
   const label = entry.status === "draft" ? "Draft" : "Entry";
+  const lineWarnings: string[] = [];
 
   if (entry.kind === "settlement") {
     const method = entry.settlementMethod ? ` (${entry.settlementMethod})` : "";
-    lines.push(`${label} ${entry.id}: Settlement ${money}, ${party(entry.payerPartyId)} paid ${party(entry.payeePartyId ?? "")}${method}, ${entry.date}`);
+    const what = entry.description ? ` "${entry.description}"` : "";
+    lines.push(`${label} ${entry.id}: Settlement ${money}${what}, ${party(entry.payerPartyId)} paid ${party(entry.payeePartyId ?? "")}${method}, ${entry.date}`);
   } else {
     const person = entry.paidByPersonId && people[entry.paidByPersonId] ? ` (${people[entry.paidByPersonId]})` : "";
     const category = entry.categoryId ? categories[entry.categoryId] : undefined;
@@ -73,7 +75,10 @@ export function renderPreview({ entry, parties, people, categories, schedule, ba
       const detail = [rule, fromDefault ? `${category!.name} default` : ""].filter(Boolean).join(", ");
       lines.push(`  ${party(s.partyId)} owes ${formatCents(s.owedCents)}${detail ? ` (${detail})` : ""}`);
     }
-    if (fromDefault) warnings.push({ code: "category_default_used", categoryId: entry.categoryId!, category: category!.name });
+    if (fromDefault) {
+      warnings.push({ code: "category_default_used", categoryId: entry.categoryId!, category: category!.name });
+      lineWarnings.push(`  ⚠ Shares come from the ${category!.name} default`);
+    }
   }
 
   const source = [entry.sourceAgent, entry.sourceChat ? `"${entry.sourceChat}"` : "", entry.ynabTransactionId ? `YNAB ${entry.ynabTransactionId}` : ""].filter(Boolean);
@@ -90,8 +95,6 @@ export function renderPreview({ entry, parties, people, categories, schedule, ba
     }
   }
 
-  const lineWarnings: string[] = [];
-  for (const w of warnings) lineWarnings.push(`  ⚠ Shares come from the ${w.code === "category_default_used" ? w.category : ""} default`);
   if (entry.scheduleId && schedule) {
     warnings.push({ code: "linked_schedule", scheduleId: entry.scheduleId, description: schedule.description, dueDate: entry.dueDate });
     lineWarnings.push(`  ⚠ Linked to Schedule "${schedule.description}"${entry.dueDate ? `, Due date ${entry.dueDate}` : ""}`);

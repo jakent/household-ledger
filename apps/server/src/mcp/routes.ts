@@ -25,6 +25,13 @@ export interface McpRouteDeps {
 export function mcpRoutes({ db, config, identity, accounts, now }: McpRouteDeps) {
   const app = new Hono<{ Variables: { agent: NonNullable<ReturnType<Identity["authenticateAgent"]>> } }>();
 
+  // The endpoint is /mcp itself (and /mcp/); nothing beneath it exists, with or without a token, and nothing is cached.
+  app.use(async (c, next) => {
+    if (c.req.path !== "/mcp" && c.req.path !== "/mcp/") return c.notFound();
+    await next();
+    c.header("Cache-Control", "no-store");
+  });
+
   app.use(async (c, next) => {
     // Claude's clients send no Origin; a browser page that does, from anywhere but this app, is refused (DNS rebinding).
     const origin = c.req.header("origin");

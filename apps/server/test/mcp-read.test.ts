@@ -24,10 +24,18 @@ describe("get_balance", () => {
     const b = await w.asAvery.call("get_balance");
     expect(b).toEqual({
       your_party_id: w.t.riverside,
-      pairs: [{ debtor_party_id: w.t.hilltop, creditor_party_id: w.t.riverside, cents: 10000, text: "Hilltop owes Riverside $100.00" }],
+      pairs: [{ debtor_party_id: w.t.hilltop, creditor_party_id: w.t.riverside, cents: 10000, text: "Hilltop owes Riverside $100.00", you_owe_cents: -10000, you_text: "Hilltop owes you (Riverside) $100.00" }],
       draft_count: 1,
       open_flag_count: 0,
     });
+  });
+
+  it("is signed from the caller's Party: positive when they owe", async () => {
+    const w = await mcpWorld();
+    w.ui.createExpense({ date: "2026-12-01", amountCents: 20000, payerPartyId: w.t.riverside, categoryId: w.utilities.id });
+    const b = await w.asCasey.call("get_balance");
+    expect(b.your_party_id).toBe(w.t.hilltop);
+    expect(b.pairs).toEqual([{ debtor_party_id: w.t.hilltop, creditor_party_id: w.t.riverside, cents: 10000, text: "Hilltop owes Riverside $100.00", you_owe_cents: 10000, you_text: "You (Hilltop) owe Riverside $100.00" }]);
   });
 
   it("is square when nothing is confirmed", async () => {

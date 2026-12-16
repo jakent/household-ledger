@@ -165,6 +165,14 @@ export interface EntryPatch {
   duplicateReason?: string;
 }
 
+/** An agent's edit of a Draft: the field changes plus, optionally, its Schedule link, all in one write. */
+export interface DraftPatch extends EntryPatch {
+  /** A Schedule to link (with `dueDate`), or `null` to unlink; `undefined` leaves the link alone. */
+  scheduleId?: string | null;
+  /** The Due date of the linked Schedule; needs a `scheduleId`. */
+  dueDate?: string;
+}
+
 export interface SearchQuery {
   text?: string;
   kind?: EntryKind;

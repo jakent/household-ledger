@@ -94,6 +94,24 @@ const CASES: Record<string, (w: World) => Promise<void>> = {
   edit_draft: async (w) => {
     notFound(await w.asDrew.call("edit_draft", { entry_id: w.a.draftId, amount_cents: 1 }));
     notFound(await w.asDrew.call("edit_draft", { entry_id: w.a.draftId, schedule_id: null }));
+
+    // The intruder's own Drafts, edited to point at Household A's Parties, Category, People and Schedule.
+    const own = (await w.asDrew.call("draft_expenses", { items: [item(w, { payer_party_id: w.otherPartyId, category_id: undefined, shares: [{ party_id: w.otherPayee, fraction: "1/2" }] })] })).items[0].entry_id;
+    const ownSettlement = (await w.asDrew.call("draft_settlement", { date: "2026-12-12", amount_cents: 100, payer_party_id: w.otherPartyId, payee_party_id: w.otherPayee })).entry_id;
+    const aims = [
+      { category_id: w.utilities.id },
+      { payer_party_id: w.t.riverside, reapply_category_defaults: false, shares: [{ party_id: w.otherPartyId, fraction: "1/2" }] },
+      { shares: [{ party_id: w.t.hilltop, fraction: "1/2" }] },
+      { paid_by_person_id: w.averyId },
+      { schedule_id: w.a.scheduleId, due_date: "2027-01-01" },
+      { amount_cents: 5, schedule_id: w.a.scheduleId },
+    ];
+    for (const aim of aims) notFound(await w.asDrew.call("edit_draft", { entry_id: own, ...aim }));
+    notFound(await w.asDrew.call("edit_draft", { entry_id: ownSettlement, payee_party_id: w.t.riverside }));
+    notFound(await w.asDrew.call("edit_draft", { entry_id: ownSettlement, amount_cents: 5, payee_party_id: w.t.riverside }));
+    // Nothing of those edits was kept, not even the amount that came with a refused reference.
+    expect((await w.asDrew.call("get_entry", { entry_id: own })).amount_cents).toBe(1000);
+    expect((await w.asDrew.call("get_entry", { entry_id: ownSettlement })).amount_cents).toBe(100);
     await untouched(w);
   },
   discard: async (w) => {

@@ -48,7 +48,7 @@ One query string; every word must match (case-insensitive `LIKE`) at least one o
 - **Paying Person**: `paid_by_person_id` must belong to the payer Party (`invalid_input`). Changing the payer clears it unless a new one is given.
 - **Inputs checked before they reach the database**: a blank `ynab_transaction_id` is none; an unknown settlement method is `invalid_input`.
 - **No-op edits**: an edit (Entry or Category) that changes nothing writes no History row and leaves `updated_at` alone. An Entry change and its History row share one timestamp.
-- **Agents** (`mcp` channel) edit, discard, link and unlink Drafts only; on a confirmed Entry every such call is `not_a_draft`. They may add Notes, raise and resolve Flags, and confirm.
+- **Agents** (`mcp` channel) edit, discard, link and unlink Drafts only (`editDraft` does an edit and a link or unlink in one transaction: all or nothing); on a confirmed Entry every such call is `not_a_draft`. They may add Notes, raise and resolve Flags, and confirm.
 - **Soft delete**: a discarded Draft or deleted Entry keeps its row (`deleted_at`); only a confirmed one can be restored (`not_confirmed` otherwise), and a restore re-runs the YNAB and Due-date checks. A restore refused as a YNAB duplicate can be repeated with `duplicateReason` (recorded as History `reason`); a taken Due date cannot be overridden.
 - **Notes on a deleted Entry** cannot be edited or deleted (`entry_deleted`).
 - **Duplicate reason** is stored on the Entry and in History only when the YNAB id really was held; a reason given for a free id is dropped. Clearing the YNAB id clears the reason.

@@ -116,3 +116,38 @@ describe("renderPreview", () => {
     expect(p.text).not.toContain("Balance:");
   });
 });
+
+describe("the Category default label", () => {
+  const third = (ruleForC: PreviewInput["entry"]["shares"][number]["rule"]) =>
+    input({
+      entry: base({
+        shares: [
+          { partyId: A, rule: "remainder", owedCents: 4745 },
+          { partyId: B, rule: { rule: "fraction", numerator: 1, denominator: 3 }, owedCents: 4746 },
+          { partyId: C, rule: ruleForC, owedCents: 4746 },
+        ],
+      }),
+      categories: { UTIL: { name: "Utilities", shares: { [B]: { rule: "fraction", numerator: 1, denominator: 3 }, [C]: { rule: "fraction", numerator: 1, denominator: 3 } } } },
+      balance: null,
+    });
+
+  it("is used when every non-paying Party's Share matches", () => {
+    const p = renderPreview(third({ rule: "fraction", numerator: 1, denominator: 3 }));
+    expect(p.text).toContain("Hilltop owes $47.46 (1/3, Utilities default)");
+    expect(p.text).toContain("Elm owes $47.46 (1/3, Utilities default)");
+    expect(p.warnings.map((w) => w.code)).toEqual(["category_default_used"]);
+  });
+
+  it("is not used when only some of them match", () => {
+    const p = renderPreview(third({ rule: "amount", amountCents: 4746 }));
+    expect(p.text).not.toContain("default");
+    expect(p.warnings).toEqual([]);
+  });
+});
+
+describe("renderPreview of a Settlement", () => {
+  it("includes the description when there is one", () => {
+    const p = renderPreview(input({ entry: base({ kind: "settlement", description: "December rent", amountCents: 5000, payeePartyId: A, payerPartyId: B, shares: [], categoryId: null }), balance: null }));
+    expect(p.text.split("\n")[0]).toBe('Draft DRAFT1: Settlement $50.00 "December rent", Hilltop paid Riverside, 2026-12-12');
+  });
+});

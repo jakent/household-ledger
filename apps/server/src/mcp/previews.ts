@@ -1,5 +1,6 @@
-import { formatCents, type PairBalance } from "@hl/shared";
+import type { PairBalance } from "@hl/shared";
 import type { HouseholdDb } from "../db/household";
+import { describePair } from "./pairs";
 import { renderPreview } from "./preview";
 import type { Household } from "./tools";
 
@@ -9,15 +10,10 @@ export const namesOf = (household: Household) => ({
   people: Object.fromEntries(household.parties.flatMap((p) => p.people.map((x) => [x.id, x.displayName]))),
 });
 
-/** A pair of Parties as the tools report it: the ids, the cents, and a sentence. */
-export const pairsOut = (household: Household, pairs: readonly PairBalance[]) => {
+/** Pairs as the tools report them: neutral, and from the caller's Party's side (`describePair`). */
+export const pairsOut = (household: Household, youPartyId: string, pairs: readonly PairBalance[]) => {
   const { parties } = namesOf(household);
-  return pairs.map((p) => ({
-    debtorPartyId: p.debtorPartyId,
-    creditorPartyId: p.creditorPartyId,
-    cents: p.cents,
-    text: `${parties[p.debtorPartyId] ?? p.debtorPartyId} owes ${parties[p.creditorPartyId] ?? p.creditorPartyId} ${formatCents(p.cents)}`,
-  }));
+  return pairs.map((p) => describePair(parties, youPartyId, p));
 };
 
 /**
@@ -25,7 +21,7 @@ export const pairsOut = (household: Household, pairs: readonly PairBalance[]) =>
  * Entry, Category defaults, a linked Schedule, near-duplicates, and for a Draft
  * the Balance now and as if it were confirmed.
  */
-export function previewOf(hdb: HouseholdDb, household: Household, entryId: string) {
+export function previewOf(hdb: HouseholdDb, household: Household, youPartyId: string, entryId: string) {
   const entry = hdb.getEntry(entryId);
   const categories = Object.fromEntries(hdb.listCategories({ includeArchived: true }).map((c) => [c.id, { name: c.name, shares: c.shares }]));
   const schedule = entry.scheduleId ? { description: hdb.getSchedule(entry.scheduleId).description } : null;
@@ -35,7 +31,7 @@ export function previewOf(hdb: HouseholdDb, household: Household, entryId: strin
   return {
     text,
     warnings,
-    balance: balance && { now: pairsOut(household, balance.now), after: pairsOut(household, balance.after) },
+    balance: balance && { now: pairsOut(household, youPartyId, balance.now), after: pairsOut(household, youPartyId, balance.after) },
     entry,
   };
 }

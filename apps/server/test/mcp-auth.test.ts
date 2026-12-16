@@ -55,6 +55,33 @@ describe("/mcp authentication", () => {
   });
 });
 
+describe("/mcp responses and path", () => {
+  it("are never cached, whatever the status", async () => {
+    const w = await mcpWorld();
+    const auth = { authorization: `Bearer ${w.averyToken.token}` };
+    const responses = [
+      await rawMcp(w.t, auth),
+      await rawMcp(w.t),
+      await w.t.app.request("/mcp", { method: "GET", headers: auth }),
+      await rawMcp(w.t, { ...auth, origin: "https://evil.example" }),
+      await w.t.app.request("/mcp", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ pad: "x".repeat(300 * 1024) }) }),
+    ];
+    expect(responses.map((r) => r.status)).toEqual([200, 401, 405, 403, 413]);
+    for (const r of responses) expect(r.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("answers at /mcp only: /mcpx is not the endpoint, and nothing under /mcp/ is", async () => {
+    const w = await mcpWorld();
+    const auth = { authorization: `Bearer ${w.averyToken.token}`, "content-type": "application/json", accept: "application/json, text/event-stream" };
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    for (const path of ["/mcpx", "/mcp/extra", "/mcp/extra/deeper"]) {
+      expect((await w.t.app.request(path, { method: "POST", headers: auth, body })).status, path).toBe(404);
+    }
+    // Unauthenticated callers learn nothing about which paths exist beside /mcp.
+    for (const path of ["/mcpx", "/mcp/extra"]) expect((await w.t.app.request(path, { method: "POST", body })).status, path).toBe(404);
+  });
+});
+
 describe("the server", () => {
   it("sends the playbook as instructions", async () => {
     const w = await mcpWorld();
