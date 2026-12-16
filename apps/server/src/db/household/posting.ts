@@ -1,4 +1,4 @@
-import { postable } from "@hl/shared";
+import { postable, type LinkedEntry, type Posting, type ScheduleFacts } from "@hl/shared";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { monotonicFactory } from "ulid";
 import { LedgerError } from "../../errors";
@@ -15,6 +15,8 @@ export interface PostDueOptions {
   /** UTC ISO timestamp of the moment being served: the clock's seam. */
   now?: () => string;
   newId?: () => string;
+  /** The posting decision: a seam for tests; defaults to `postable`. */
+  plan?: (facts: ScheduleFacts, linked: LinkedEntry[], today: string) => Posting[];
 }
 
 export interface PostedDue {
@@ -40,9 +42,17 @@ export interface PostDueResult {
 
 /**
  * Posts every postable Due date of every Schedule in every Household, oldest
- * first, one transaction per Expense. It keeps no state: each Expense is decided
- * inside its own write transaction from what is stored right then, so a rerun,
- * a restart or a second instance finds the date taken and posts nothing.
+ * first, one transaction per Expense. It keeps no state.
+ *
+ * Why two runs can never post a Due date twice: each Expense is decided and
+ * written inside one `BEGIN IMMEDIATE` transaction, which takes SQLite's single
+ * write lock before reading anything. The Schedule, its linked Expenses and
+ * today's date are all read inside that transaction, so a second run (another
+ * connection, process or instance) either waits for the lock and then sees the
+ * date already taken, or got it first. There is no window between "decide" and
+ * "write" for a stale decision. The (Schedule, Due date) unique index is the
+ * backstop, not the mechanism. Any trouble with one Schedule is reported in
+ * `failures` and never stops the run.
  */
 export function postDue(db: Db, opts: PostDueOptions = {}): PostDueResult {
   const result: PostDueResult = { posted: [], failures: [] };
@@ -54,15 +64,21 @@ export function postDue(db: Db, opts: PostDueOptions = {}): PostDueResult {
       .where(and(eq(t.schedule.householdId, householdId), isNull(t.schedule.deletedAt)))
       .orderBy(asc(t.schedule.createdAt), asc(t.schedule.id)).all();
     for (const { id: scheduleId } of scheduleIds) {
+      let last: string | null = null;
       try {
         for (;;) {
-          const posted = ctx.db.transaction((tx) => postOldestDue(tx, ctx, scheduleId), { behavior: "immediate" });
+          const posted = ctx.db.transaction((tx) => postOldestDue(tx, ctx, scheduleId, last, opts.plan ?? postable), { behavior: "immediate" });
           if (!posted) break;
+          last = posted.dueDate;
           result.posted.push(posted);
         }
       } catch (e) {
-        if (!(e instanceof LedgerError)) throw e;
-        result.failures.push({ householdId, scheduleId, dueDate: String(e.details.dueDate ?? ""), code: e.code, message: e.message });
+        // One Schedule's trouble never stops the run: report it and go on.
+        if (e instanceof LedgerError) {
+          result.failures.push({ householdId, scheduleId, dueDate: String(e.details.dueDate ?? ""), code: e.code, message: e.message });
+        } else {
+          result.failures.push({ householdId, scheduleId, dueDate: "", code: "internal", message: "Unexpected error while posting." });
+        }
       }
     }
   }
@@ -70,12 +86,14 @@ export function postDue(db: Db, opts: PostDueOptions = {}): PostDueResult {
 }
 
 /** Posts the oldest postable Due date of one Schedule, or returns null when there is none. */
-function postOldestDue(tx: Tx, ctx: Ctx, scheduleId: string): PostedDue | null {
+function postOldestDue(tx: Tx, ctx: Ctx, scheduleId: string, after: string | null, plan: NonNullable<PostDueOptions["plan"]>): PostedDue | null {
   const row = tx.select().from(t.schedule).where(eq(t.schedule.id, scheduleId)).get();
   if (!row || row.deletedAt) return null;
   const schedule = scheduleSnapshot(tx, row);
-  const [due] = postable(factsOf(schedule), linkedFacts(linkedExpenses(tx, scheduleId)), householdToday(tx, ctx));
+  const [due] = plan(factsOf(schedule), linkedFacts(linkedExpenses(tx, scheduleId)), householdToday(tx, ctx));
   if (!due) return null;
+  // Each posting takes its date, so the next one must be later; if not, something is wrong and looping would never end.
+  if (after !== null && due.dueDate <= after) throw new Error(`Posting did not advance past ${after}.`);
   try {
     const entry = insertExpense(tx, ctx, {
       date: due.dueDate, amountCents: due.amountCents, description: schedule.description, payerPartyId: schedule.payerPartyId,

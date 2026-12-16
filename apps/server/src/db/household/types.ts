@@ -227,6 +227,8 @@ export interface ScheduleView extends ScheduleSnapshot {
   next: Posting | null;
   remaining: Remaining;
   projectedLastDate: string | null;
+  /** Why the next posting cannot be written, if it cannot (its Shares no longer resolve for its amount); null when it can. */
+  blockedReason: "invalid_shares" | null;
   /** Every live Expense linked to the Schedule, oldest first. */
   expenses: EntrySummary[];
 }

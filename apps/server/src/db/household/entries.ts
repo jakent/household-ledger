@@ -13,6 +13,7 @@ import {
   SETTLEMENT_METHODS, type EntryDetail, type EntryPatch, type EntrySummary, type EntryView, type HistoryView, type NewExpense,
   type NewSettlement, type SettlementMethod, type ShareView, type SharesInput,
 } from "./types";
+import { holdDueDate, releaseDueDate, trackEnded } from "./schedules";
 import { loadEntryView, toFlagView, toNoteView, toSummary } from "./views";
 
 type Action = (typeof t.history.$inferInsert)["action"];
@@ -138,7 +139,11 @@ export function historyOf(tx: Tx, ctx: Ctx, kind: "entry" | "category" | "schedu
     .orderBy(asc(t.history.at), asc(t.history.id)).all().map(toHistoryView);
 }
 
-/** Writes an Expense and its History inside the caller's transaction: the one way an Expense is created. */
+/**
+ * Writes an Expense and its History inside the caller's transaction: the one way an
+ * Expense is created. Callers own the transaction (`createExpense`, the clock), which
+ * is why this is not on `HouseholdDb` and stays out of `index.ts`.
+ */
 export function insertExpense(tx: Tx, ctx: Ctx, input: NewExpense): EntryView {
     assertAmount(input.amountCents);
     assertDate(input.date);
@@ -238,7 +243,7 @@ export const entries = {
 
   /** An edit that changes nothing writes nothing: no History row, `updatedAt` untouched. */
   editEntry: (ctx: Ctx, id: string, patch: EntryPatch): EntryView =>
-    inTransaction(ctx, (tx) => {
+    inTransaction(ctx, (tx) => trackEnded(tx, ctx, [scheduleOf(tx, id)], () => {
       const row = requireLiveEntryRow(tx, ctx, id);
       requireDraftIfAgent(ctx, row.status);
       const current = loadEntryView(tx, ctx, id);
@@ -321,7 +326,7 @@ export const entries = {
           insertShares(tx, id, newShares);
         }
       }, reason);
-    }),
+    })),
 
   confirmEntry: (ctx: Ctx, id: string): EntryView =>
     inTransaction(ctx, (tx) => {
@@ -343,30 +348,34 @@ export const entries = {
 
   /** Confirmed Entries only (soft); not for agents. */
   deleteEntry: (ctx: Ctx, id: string): EntryView =>
-    inTransaction(ctx, (tx) => {
+    inTransaction(ctx, (tx) => trackEnded(tx, ctx, [scheduleOf(tx, id)], () => {
       const row = requireLiveEntryRow(tx, ctx, id);
       requireDraftIfAgent(ctx, row.status);
       if (row.status !== "confirmed") throw new LedgerError("not_confirmed", `Entry ${id} is a Draft; discard it instead.`);
-      return softDelete(tx, ctx, id, "delete");
-    }),
+      const deleted = softDelete(tx, ctx, id, "delete");
+      holdDueDate(tx, ctx, row.scheduleId, row.dueDate);
+      return deleted;
+    })),
 
   /** Restoring re-runs the YNAB and Due-date checks; a YNAB duplicate can be overridden with a reason. */
   restoreEntry: (ctx: Ctx, id: string, opts: { duplicateReason?: string } = {}): EntryView =>
-    inTransaction(ctx, (tx) => {
+    inTransaction(ctx, (tx) => trackEnded(tx, ctx, [scheduleOf(tx, id)], () => {
       const row = requireEntryRow(tx, ctx, id);
       requireDraftIfAgent(ctx, "confirmed");
       if (!row.deletedAt) throw new LedgerError("not_deleted", `Entry ${id} is not deleted.`);
       if (row.status !== "confirmed") throw new LedgerError("not_confirmed", `Entry ${id} was a discarded Draft and cannot be restored.`);
       const reason = row.duplicateReason ? null : applyYnabRule(tx, ctx, row.ynabTransactionId, opts.duplicateReason, id);
       assertDueDateFree(tx, row.scheduleId, row.dueDate, id);
-      return changeEntry(tx, ctx, id, "restore", (at) => {
+      const restored = changeEntry(tx, ctx, id, "restore", (at) => {
         tx.update(t.entry).set({ deletedAt: null, updatedAt: at, ...(reason ? { duplicateReason: reason } : {}) }).where(eq(t.entry.id, id)).run();
       }, reason);
-    }),
+      releaseDueDate(tx, ctx, row.scheduleId, row.dueDate);
+      return restored;
+    })),
 
   /** Links an Expense to a Schedule (replacing any link), optionally for one Due date. */
   linkSchedule: (ctx: Ctx, id: string, scheduleId: string, dueDate?: string): EntryView =>
-    inTransaction(ctx, (tx) => {
+    inTransaction(ctx, (tx) => trackEnded(tx, ctx, [scheduleOf(tx, id), scheduleId], () => {
       const row = requireLiveEntryRow(tx, ctx, id);
       requireDraftIfAgent(ctx, row.status);
       if (row.kind !== "expense") throw new LedgerError("wrong_kind", "Only an Expense can be linked to a Schedule.");
@@ -376,21 +385,32 @@ export const entries = {
         assertDueDateOfSchedule(schedule, dueDate);
       }
       assertDueDateFree(tx, scheduleId, dueDate ?? null, id);
-      return changeEntry(tx, ctx, id, "link", (at) => {
+      const linked = changeEntry(tx, ctx, id, "link", (at) => {
         tx.update(t.entry).set({ scheduleId, dueDate: dueDate ?? null, updatedAt: at }).where(eq(t.entry.id, id)).run();
       });
-    }),
+      // Relinking elsewhere leaves the old Due date held, like an unlink.
+      if (row.scheduleId !== scheduleId || row.dueDate !== (dueDate ?? null)) holdDueDate(tx, ctx, row.scheduleId, row.dueDate);
+      releaseDueDate(tx, ctx, scheduleId, dueDate ?? null);
+      return linked;
+    })),
 
   unlinkSchedule: (ctx: Ctx, id: string): EntryView =>
-    inTransaction(ctx, (tx) => {
+    inTransaction(ctx, (tx) => trackEnded(tx, ctx, [scheduleOf(tx, id)], () => {
       const row = requireLiveEntryRow(tx, ctx, id);
       requireDraftIfAgent(ctx, row.status);
       if (!row.scheduleId) throw new LedgerError("not_linked", `Entry ${id} is not linked to a Schedule.`);
-      return changeEntry(tx, ctx, id, "unlink", (at) => {
+      const unlinked = changeEntry(tx, ctx, id, "unlink", (at) => {
         tx.update(t.entry).set({ scheduleId: null, dueDate: null, updatedAt: at }).where(eq(t.entry.id, id)).run();
       });
-    }),
+      holdDueDate(tx, ctx, row.scheduleId, row.dueDate);
+      return unlinked;
+    })),
 };
+
+/** The Schedule an Entry is linked to now (null if none or unknown): what a write to it may un-end. */
+function scheduleOf(tx: Tx, id: string): string | null {
+  return tx.select({ s: t.entry.scheduleId }).from(t.entry).where(eq(t.entry.id, id)).get()?.s ?? null;
+}
 
 function softDelete(tx: Tx, ctx: Ctx, id: string, action: "discard" | "delete"): EntryView {
   return changeEntry(tx, ctx, id, action, (at) => {

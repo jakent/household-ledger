@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ulid } from "ulid";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHousehold } from "../src/db/bootstrap";
 import { openDb } from "../src/db/client";
@@ -132,12 +133,34 @@ describe("postDue", () => {
     expect(dates()).toEqual(["2026-01-10", "2026-02-10"]);
   });
 
-  it("an Expense unlinked or deleted un-posts the date: the next run posts it again", () => {
-    const { w, run, dates } = setup();
+  it("a Draft holding a Due date counts as pending toward a total: 300, 300, 100 after it", () => {
+    const { w, s, run } = setup({ kind: "total", totalCents: 1000 });
+    const draft = w.as("Casey", "mcp", "Claude").createExpense({
+      date: "2026-01-10", amountCents: 300, payerPartyId: w.riverside, categoryId: s.categoryId, scheduleId: s.id, dueDate: "2026-01-10",
+    });
+    run("2026-12-31");
+    expect(w.avery.getSchedule(s.id).expenses.map((e) => e.amountCents)).toEqual([300, 300, 300, 100]);
+    expect(w.avery.getSchedule(s.id).expenses.map((e) => e.status)).toEqual(["draft", "confirmed", "confirmed", "confirmed"]);
+    w.avery.confirmEntry(draft.id);
+    expect(w.avery.getSchedule(s.id)).toMatchObject({ paidSoFarCents: 1000, ended: true });
+  });
+
+  it("a Draft holding a Due date counts as pending toward a count", () => {
+    const { w, s, run } = setup({ kind: "count", count: 3 });
+    w.as("Casey", "mcp", "Claude").createExpense({ date: "2026-01-10", amountCents: 300, payerPartyId: w.riverside, categoryId: s.categoryId, scheduleId: s.id, dueDate: "2026-01-10" });
+    run("2026-12-31");
+    expect(w.avery.getSchedule(s.id).expenses).toHaveLength(3);
+  });
+
+  it("a deleted posted Expense stays removed: the next run does not post it again", () => {
+    const { w, s, run, dates } = setup();
     const { posted } = run("2026-01-10");
     w.avery.deleteEntry(posted[0]!.entryId);
-    run("2026-01-11");
+    expect(run("2026-01-11").posted).toEqual([]);
+    expect(dates()).toEqual([]);
+    w.avery.restoreEntry(posted[0]!.entryId);
     expect(dates()).toEqual(["2026-01-10"]);
+    expect(w.avery.getSchedule(s.id).skips).toEqual([]);
   });
 
   it("serves every Household, and one Schedule's failure does not stop the others", () => {
@@ -176,5 +199,35 @@ describe("postDue", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("reports an unexpected error per Schedule as `internal` and goes on with the rest", () => {
+    const { w, s, run } = setup();
+    const second = w.avery.createSchedule({ description: "Water", amountCents: 200, payerPartyId: w.riverside, categoryId: s.categoryId, dayOfMonth: 10, firstDueDate: "2026-01-10" });
+    let calls = 0;
+    const result = postDue(w.db, { now: () => "2026-01-12T12:00:00Z", newId: () => { if (calls++ === 0) throw new Error("boom"); return ulid(); } });
+    expect(result.failures).toEqual([expect.objectContaining({ scheduleId: s.id, code: "internal" })]);
+    expect(result.posted.map((p) => p.scheduleId)).toEqual([second.id]);
+    expect(run("2026-01-13").posted.map((p) => p.scheduleId)).toEqual([s.id]);
+  });
+
+  it("stops a Schedule whose next posting does not advance, and reports it instead of looping", () => {
+    const { w, s } = setup();
+    const stuck = () => [{ dueDate: "2026-01-10", amountCents: 300 }];
+    const result = postDue(w.db, { now: () => "2026-06-01T12:00:00Z", plan: stuck });
+    expect(result.posted).toHaveLength(1);
+    expect(result.failures).toEqual([expect.objectContaining({ scheduleId: s.id, code: "internal" })]);
+  });
+
+  it("shows why a Schedule is blocked: its Shares no longer fit the shortened last amount", () => {
+    const { w, s, run } = setup();
+    const broken = w.avery.createSchedule({
+      description: "Broken", amountCents: 300, payerPartyId: w.riverside, categoryId: s.categoryId, dayOfMonth: 10, firstDueDate: "2026-01-10",
+      shares: { [w.hilltop]: { rule: "amount", amountCents: 100 } }, end: { kind: "total", totalCents: 350 },
+    });
+    expect(w.avery.getSchedule(broken.id).blockedReason).toBeNull();
+    run("2026-02-20");
+    expect(w.avery.getSchedule(broken.id)).toMatchObject({ blockedReason: "invalid_shares", next: { dueDate: "2026-02-10", amountCents: 50 } });
+    expect(w.avery.getSchedule(s.id).blockedReason).toBeNull();
   });
 });

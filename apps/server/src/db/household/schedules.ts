@@ -1,5 +1,5 @@
 import {
-  describeSchedule, firstDueAfter, firstDueOnOrAfter, isDate, isDueDate, localToday,
+  describeSchedule, isDate, isDueDate, localToday, nextPostFrom, resolveShares,
   type EndCondition, type LinkedEntry, type ScheduleFacts,
 } from "@hl/shared";
 import { and, asc, eq, isNull } from "drizzle-orm";
@@ -7,7 +7,7 @@ import { LedgerError } from "../../errors";
 import { columnsToRule, ruleToColumns } from "../rules";
 import * as t from "../schema";
 import {
-  assertAmount, assertDate, inTransaction, requireCategory, requireParty, requireSchedule, requireUsableCategory, type Ctx, type Tx,
+  assertAmount, assertDate, inTransaction, householdPartyIds, requireCategory, requireParty, requireSchedule, requireScheduleRowAnyState, requireUsableCategory, type Ctx, type Tx,
 } from "./context";
 import { recordHistory } from "./history";
 import { categoryRules, resolveOrThrow } from "./shares";
@@ -98,8 +98,24 @@ export function householdToday(tx: Tx, ctx: Ctx, at = ctx.now()): string {
 function scheduleView(tx: Tx, ctx: Ctx, row: ScheduleRow): ScheduleView {
   const snapshot = scheduleSnapshot(tx, row);
   const linked = linkedExpenses(tx, row.id);
-  return { ...snapshot, ...describeSchedule(factsOf(snapshot), linkedFacts(linked), householdToday(tx, ctx)), expenses: linked.map(toSummary) };
+  const derived = describeSchedule(factsOf(snapshot), linkedFacts(linked), householdToday(tx, ctx));
+  return { ...snapshot, ...derived, blockedReason: blockedReason(tx, ctx, snapshot, derived.next?.amountCents ?? null), expenses: linked.map(toSummary) };
 }
+
+/** Whether the next posting could be written: its Shares must still resolve for its (possibly shortened) amount. */
+function blockedReason(tx: Tx, ctx: Ctx, s: ScheduleSnapshot, nextAmountCents: number | null): ScheduleView["blockedReason"] {
+  if (nextAmountCents === null) return null;
+  const r = resolveShares({ amountCents: nextAmountCents, payerPartyId: s.payerPartyId, partyIds: householdPartyIds(tx, ctx), rules: s.shares });
+  return r.ok ? null : "invalid_shares";
+}
+
+const sameEnd = (a: EndCondition, b: EndCondition) => {
+  const x = endToColumns(a);
+  const y = endToColumns(b);
+  return x.endKind === y.endKind && x.endCount === y.endCount && x.endDate === y.endDate && x.endTotalCents === y.endTotalCents;
+};
+
+const holdsDueDate = (linked: ReturnType<typeof linkedExpenses>) => linked.some((e) => e.dueDate !== null);
 
 function insertShares(tx: Tx, scheduleId: string, rules: SharesInput) {
   tx.delete(t.scheduleShare).where(eq(t.scheduleShare.scheduleId, scheduleId)).run();
@@ -191,14 +207,15 @@ export const schedules = {
       if (payer !== row.payerPartyId) set.payerPartyId = payer;
       if (patch.categoryId && patch.categoryId !== row.categoryId) set.categoryId = patch.categoryId;
       if (day !== row.dayOfMonth) set.dayOfMonth = day;
-      const endChanged = patch.end !== undefined && JSON.stringify(patch.end) !== JSON.stringify(current.end);
+      const endChanged = patch.end !== undefined && !sameEnd(patch.end, current.end);
       if (endChanged) Object.assign(set, endToColumns(patch.end!));
       if (Object.keys(set).length === 0 && !sharesChanged) return scheduleView(tx, ctx, row);
 
-      // Future postings only: an edit never revisits Due dates the clock may already have missed.
-      const endedBefore = describeSchedule(factsOf(current), linkedFacts(linkedExpenses(tx, id)), today).ended;
+      const linked = linkedExpenses(tx, id);
+      const endedBefore = describeSchedule(factsOf(current), linkedFacts(linked), today).ended;
       const futureOnly = set.amountCents !== undefined || set.payerPartyId !== undefined || set.categoryId !== undefined || set.dayOfMonth !== undefined || sharesChanged;
-      if (futureOnly || (endChanged && endedBefore)) set.postFrom = firstDueAfter({ firstDueDate: row.firstDueDate, dayOfMonth: day }, today);
+      const postFrom = nextPostFrom({ kind: "edit", futureOnly, endChanged, endedBefore }, { firstDueDate: row.firstDueDate, dayOfMonth: day, postFrom: row.postFrom, hasLinkedDue: holdsDueDate(linked) }, today);
+      if (postFrom !== row.postFrom) set.postFrom = postFrom;
 
       return changeSchedule(tx, ctx, id, "edit", (at) => {
         tx.update(t.schedule).set({ ...set, updatedAt: at }).where(eq(t.schedule.id, id)).run();
@@ -229,7 +246,7 @@ export const schedules = {
       requireUi(ctx);
       const row = requireSchedule(tx, ctx, id);
       if (!row.pausedAt) return scheduleView(tx, ctx, row);
-      const postFrom = firstDueOnOrAfter(row, householdToday(tx, ctx));
+      const postFrom = nextPostFrom({ kind: "resume" }, { ...row, hasLinkedDue: true }, householdToday(tx, ctx));
       return changeSchedule(tx, ctx, id, "resume", (at) => {
         tx.update(t.schedule).set({ pausedAt: null, postFrom, updatedAt: at }).where(eq(t.schedule.id, id)).run();
       });
@@ -240,7 +257,7 @@ export const schedules = {
     inTransaction(ctx, (tx) => {
       requireUi(ctx);
       const row = requireSchedule(tx, ctx, id);
-      assertSkippable(tx, ctx, row, dueDate);
+      assertDueDate(row, dueDate);
       const held = tx.select().from(t.entry).where(and(eq(t.entry.scheduleId, id), eq(t.entry.dueDate, dueDate), isNull(t.entry.deletedAt))).get();
       if (held) throw new LedgerError("schedule_due_taken", `Entry ${held.id} already covers that Due date.`, { entry: toSummary(held) });
       if (scheduleSnapshot(tx, row).skips.includes(dueDate)) return scheduleView(tx, ctx, row);
@@ -255,7 +272,8 @@ export const schedules = {
     inTransaction(ctx, (tx) => {
       requireUi(ctx);
       const row = requireSchedule(tx, ctx, id);
-      assertSkippable(tx, ctx, row, dueDate);
+      assertDueDate(row, dueDate);
+      if (dueDate < householdToday(tx, ctx)) throw notADueDate(row, dueDate, "is already past");
       if (!scheduleSnapshot(tx, row).skips.includes(dueDate)) return scheduleView(tx, ctx, row);
       return changeSchedule(tx, ctx, id, "edit", (at) => {
         tx.delete(t.scheduleSkip).where(and(eq(t.scheduleSkip.scheduleId, id), eq(t.scheduleSkip.dueDate, dueDate))).run();
@@ -273,10 +291,61 @@ export const schedules = {
     }),
 };
 
-function assertSkippable(tx: Tx, ctx: Ctx, row: ScheduleRow, dueDate: string) {
-  if (!isDate(dueDate) || !isDueDate(row, dueDate) || dueDate < householdToday(tx, ctx)) {
-    throw new LedgerError("invalid_due_date", `${dueDate} is not a Due date of that Schedule from today on.`, { scheduleId: row.id, dueDate });
-  }
+const notADueDate = (row: ScheduleRow, dueDate: string, why = "is not a Due date of that Schedule") =>
+  new LedgerError("invalid_due_date", `${dueDate} ${why}.`, { scheduleId: row.id, dueDate });
+
+function assertDueDate(row: ScheduleRow, dueDate: string) {
+  if (!isDate(dueDate) || !isDueDate(row, dueDate)) throw notADueDate(row, dueDate);
+}
+
+/**
+ * Wraps a write to Entries: if it takes a Schedule from Ended to not Ended,
+ * `post_from` moves past today in the same transaction (History `edit`), so
+ * un-ending never back-dates postings.
+ */
+export function trackEnded<T>(tx: Tx, ctx: Ctx, scheduleIds: (string | null)[], write: () => T): T {
+  const ids = [...new Set(scheduleIds.filter((id): id is string => id !== null))];
+  const ended = (id: string) => {
+    const row = tx.select().from(t.schedule).where(eq(t.schedule.id, id)).get();
+    if (!row || row.deletedAt) return null;
+    return describeSchedule(factsOf(scheduleSnapshot(tx, row)), linkedFacts(linkedExpenses(tx, id)), householdToday(tx, ctx)).ended;
+  };
+  const before = ids.map(ended);
+  const result = write();
+  ids.forEach((id, i) => {
+    if (before[i] !== true || ended(id) !== false) return;
+    const row = requireScheduleRowAnyState(tx, ctx, id);
+    const postFrom = nextPostFrom({ kind: "unended" }, { ...row, hasLinkedDue: true }, householdToday(tx, ctx));
+    if (postFrom === row.postFrom) return;
+    changeSchedule(tx, ctx, id, "edit", (at) => {
+      tx.update(t.schedule).set({ postFrom, updatedAt: at }).where(eq(t.schedule.id, id)).run();
+    });
+  });
+  return result;
+}
+
+/** A posted Expense that is deleted or unlinked leaves its Due date skipped, so the clock does not post it again. */
+export function holdDueDate(tx: Tx, ctx: Ctx, scheduleId: string | null, dueDate: string | null) {
+  if (!scheduleId || !dueDate) return;
+  const row = tx.select().from(t.schedule).where(eq(t.schedule.id, scheduleId)).get();
+  if (!row || row.deletedAt) return;
+  if (tx.select().from(t.scheduleSkip).where(and(eq(t.scheduleSkip.scheduleId, scheduleId), eq(t.scheduleSkip.dueDate, dueDate))).get()) return;
+  changeSchedule(tx, ctx, scheduleId, "skip", (at) => {
+    tx.insert(t.scheduleSkip).values({ scheduleId, dueDate }).run();
+    tx.update(t.schedule).set({ updatedAt: at }).where(eq(t.schedule.id, scheduleId)).run();
+  });
+}
+
+/** The reverse of `holdDueDate`: an Expense restored or linked again takes its Due date back. */
+export function releaseDueDate(tx: Tx, ctx: Ctx, scheduleId: string | null, dueDate: string | null) {
+  if (!scheduleId || !dueDate) return;
+  const row = tx.select().from(t.schedule).where(eq(t.schedule.id, scheduleId)).get();
+  if (!row || row.deletedAt) return;
+  if (!tx.select().from(t.scheduleSkip).where(and(eq(t.scheduleSkip.scheduleId, scheduleId), eq(t.scheduleSkip.dueDate, dueDate))).get()) return;
+  changeSchedule(tx, ctx, scheduleId, "edit", (at) => {
+    tx.delete(t.scheduleSkip).where(and(eq(t.scheduleSkip.scheduleId, scheduleId), eq(t.scheduleSkip.dueDate, dueDate))).run();
+    tx.update(t.schedule).set({ updatedAt: at }).where(eq(t.schedule.id, scheduleId)).run();
+  });
 }
 
 const sortedRules = (rules: SharesInput) => Object.entries(rules).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, ruleToColumns(v)]);

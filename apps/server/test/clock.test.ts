@@ -66,13 +66,42 @@ describe("startClock", () => {
     const { w, posted } = setup();
     const errors: unknown[] = [];
     let boom = true;
-    const stop = startClock({
-      db: w.db, intervalMs: 1000, onError: (e) => errors.push(e),
-      now: () => { if (boom) { boom = false; throw new Error("clock broke"); } return "2026-01-10T12:00:00Z"; },
+    const flaky = new Proxy(w.db, {
+      get(target, prop, receiver) {
+        if (prop === "select" && boom) { boom = false; throw new Error("database went away"); }
+        return Reflect.get(target, prop, receiver);
+      },
     });
+    const stop = startClock({ db: flaky, intervalMs: 1000, onError: (e) => errors.push(e), now: () => "2026-01-10T12:00:00Z" });
     expect(errors).toHaveLength(1);
     vi.advanceTimersByTime(1000);
     expect(posted()).toEqual(["2026-01-10"]);
     stop();
+  });
+
+  it("passes every run's result to onRun", () => {
+    const { w } = setup();
+    const results: { posted: unknown[] }[] = [];
+    const stop = startClock({ db: w.db, intervalMs: 1000, now: () => "2026-01-12T12:00:00Z", onRun: (r) => results.push(r) });
+    vi.advanceTimersByTime(1000);
+    expect(results.map((r) => r.posted.length)).toEqual([1, 0]);
+    stop();
+  });
+
+  it("logs a Due date it could not post by default: Schedule id and code only", () => {
+    const { w, s } = setup();
+    const broken = w.avery.createSchedule({
+      description: "Secret Rent Name", amountCents: 300, payerPartyId: w.riverside, categoryId: s.categoryId, dayOfMonth: 10, firstDueDate: "2026-01-10",
+      shares: { [w.hilltop]: { rule: "amount", amountCents: 100 } }, end: { kind: "total", totalCents: 350 },
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const stop = startClock({ db: w.db, now: () => "2026-03-12T12:00:00Z" });
+    stop();
+    const lines = log.mock.calls.map((c) => c.join(" "));
+    log.mockRestore();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(broken.id);
+    expect(lines[0]).toContain("invalid_shares");
+    expect(lines[0]).not.toMatch(/Secret|Shares/);
   });
 });

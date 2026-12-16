@@ -94,7 +94,8 @@ describe("derived values", () => {
     let v = w.avery.getSchedule(s.id);
     expect(v.paidSoFarCents).toBe(220000);
     expect(v.expenses.map((x) => x.id)).toContain(draft.id);
-    expect(v.next).toEqual({ dueDate: "2026-05-01", amountCents: 80000 });
+    // the Draft's 999 is pending, so the clock would post only what is left after it
+    expect(v.next).toEqual({ dueDate: "2026-05-01", amountCents: 79001 });
     expect(v.remaining).toEqual({ kind: "total", amountCents: 80000, postings: 1 });
     expect(v.projectedLastDate).toBe("2026-05-01");
     // Expenses count as they now stand: an edit changes it, a delete takes it away.
@@ -107,8 +108,9 @@ describe("derived values", () => {
   });
 
   it("works out Ended and the next Due date in the Household's time zone", () => {
-    const { w, base } = setup();
+    const { w, rent, base } = setup();
     const s = w.avery.createSchedule({ ...base, end: { kind: "date", date: "2026-03-15" } });
+    for (const d of ["2026-02-01", "2026-03-01"]) w.avery.createExpense({ date: d, amountCents: 120000, payerPartyId: w.riverside, categoryId: rent.id, scheduleId: s.id, dueDate: d });
     expect(w.avery.getSchedule(s.id).ended).toBe(false);
     w.setToday("2026-03-16");
     expect(w.avery.getSchedule(s.id).ended).toBe(true);

@@ -39,13 +39,36 @@ describe("editing a Schedule", () => {
     expect(actions()).toEqual(["create"]);
   });
 
-  it("moves post_from to the first Due date after today when amount, Shares, payer, Category or day change", () => {
+  const post = (w: ReturnType<typeof makeWorld>, s: { id: string; categoryId: string }, d = "2026-03-01") =>
+    w.avery.createExpense({ date: d, amountCents: 120000, payerPartyId: w.riverside, categoryId: s.categoryId, scheduleId: s.id, dueDate: d });
+
+  it("moves post_from to the first Due date after today when amount or day change", () => {
     const { w, s } = setup();
+    post(w, s);
     expect(w.avery.getSchedule(s.id).postFrom).toBe("2026-02-01");
     expect(w.avery.editSchedule(s.id, { amountCents: 130000 }).postFrom).toBe("2026-04-01");
     expect(w.avery.editSchedule(s.id, { dayOfMonth: 20 }).postFrom).toBe("2026-03-20");
     w.setToday("2026-03-20");
     expect(w.avery.editSchedule(s.id, { amountCents: 140000 }).postFrom).toBe("2026-04-20");
+  });
+
+  it("moves post_from for a payer-only, Category-only or Shares-only edit", () => {
+    const { w, s } = setup();
+    post(w, s);
+    const other = w.avery.createCategory({ name: "Other", shares: { [w.riverside]: half, [w.hilltop]: half } });
+    expect(w.avery.editSchedule(s.id, { categoryId: other.id }).postFrom).toBe("2026-04-01");
+    const t2 = setup();
+    post(t2.w, t2.s);
+    expect(t2.w.avery.editSchedule(t2.s.id, { shares: { [t2.w.hilltop]: { rule: "fraction", numerator: 1, denominator: 4 } } }).postFrom).toBe("2026-04-01");
+    const t3 = setup();
+    post(t3.w, t3.s);
+    expect(t3.w.avery.editSchedule(t3.s.id, { payerPartyId: t3.w.hilltop, shares: { [t3.w.riverside]: half } }).postFrom).toBe("2026-04-01");
+  });
+
+  it("keeps post_from (and its catch-up) while no Entry holds a Due date", () => {
+    const { w, s } = setup();
+    expect(w.avery.editSchedule(s.id, { amountCents: 130000 }).postFrom).toBe("2026-02-01");
+    expect(w.avery.editSchedule(s.id, { shares: { [w.hilltop]: { rule: "fraction", numerator: 1, denominator: 4 } } }).postFrom).toBe("2026-02-01");
   });
 
   it("leaves post_from alone for a description change", () => {
@@ -88,6 +111,7 @@ describe("changing the end condition", () => {
 
   it("moves post_from past today when the Schedule was Ended, so nothing is caught up", () => {
     const { w, s } = setup();
+    for (const d of ["2026-02-01", "2026-03-01"]) w.avery.createExpense({ date: d, amountCents: 120000, payerPartyId: w.riverside, categoryId: s.categoryId, scheduleId: s.id, dueDate: d });
     w.avery.editSchedule(s.id, { end: { kind: "date", date: "2026-03-01" } });
     expect(w.avery.getSchedule(s.id).ended).toBe(true);
     const v = w.avery.editSchedule(s.id, { end: { kind: "none" } });
@@ -129,13 +153,13 @@ describe("skipping a Due date", () => {
     expect(actions()).toEqual(["create", "skip"]);
   });
 
-  it("refuses dates that are not Due dates, are in the past, or are already posted", () => {
+  it("refuses dates that are not Due dates or are already posted; a past Due date with no live Entry may be skipped", () => {
     const { w, s } = setup();
     expect(refusal(() => w.avery.skipDueDate(s.id, "2026-04-02")).code).toBe("invalid_due_date");
-    expect(refusal(() => w.avery.skipDueDate(s.id, "2026-03-01")).code).toBe("invalid_due_date");
-    w.setToday("2026-03-01");
-    w.avery.createExpense({ date: "2026-03-01", amountCents: 120000, payerPartyId: w.riverside, categoryId: s.categoryId, scheduleId: s.id, dueDate: "2026-03-01" });
-    expect(refusal(() => w.avery.skipDueDate(s.id, "2026-03-01")).code).toBe("schedule_due_taken");
+    expect(refusal(() => w.avery.skipDueDate(s.id, "2026-01-01")).code).toBe("invalid_due_date");
+    expect(w.avery.skipDueDate(s.id, "2026-03-01").skips).toEqual(["2026-03-01"]);
+    w.avery.createExpense({ date: "2026-02-01", amountCents: 120000, payerPartyId: w.riverside, categoryId: s.categoryId, scheduleId: s.id, dueDate: "2026-02-01" });
+    expect(refusal(() => w.avery.skipDueDate(s.id, "2026-02-01")).code).toBe("schedule_due_taken");
   });
 
   it("allows skipping today's Due date", () => {

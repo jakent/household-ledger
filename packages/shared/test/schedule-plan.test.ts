@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeSchedule, postable, type LinkedEntry, type ScheduleFacts } from "../src/index";
+import { describeSchedule, nextPostFrom, postable, type LinkedEntry, type ScheduleFacts } from "../src/index";
 
 const monthly: ScheduleFacts = {
   firstDueDate: "2026-01-10", dayOfMonth: 10, postFrom: "2026-01-10", amountCents: 300,
@@ -33,10 +33,23 @@ describe("postable", () => {
     const s = { ...monthly, end: { kind: "count", count: 3 } } as const;
     expect(dates(postable(s, [{ dueDate: null, status: "confirmed", amountCents: 50 }], "2026-12-10"))).toEqual(["2026-01-10", "2026-02-10"]);
   });
-  it("does not count Drafts toward a count", () => {
+  it("counts a Draft holding a Due date as pending toward a count", () => {
+    const s = { ...monthly, end: { kind: "count", count: 3 } } as const;
+    const draft: LinkedEntry = { dueDate: "2026-01-10", status: "draft", amountCents: 300 };
+    expect(dates(postable(s, [draft], "2026-12-10"))).toEqual(["2026-02-10", "2026-03-10"]);
+  });
+  it("does not count a Draft with no Due date", () => {
     const s = { ...monthly, end: { kind: "count", count: 1 } } as const;
     const draft: LinkedEntry = { dueDate: null, status: "draft", amountCents: 300 };
     expect(dates(postable(s, [draft], "2026-12-10"))).toEqual(["2026-01-10"]);
+  });
+  it("counts a Draft's amount as pending toward a total: 300, 300, 100 after a Draft for January", () => {
+    const s = { ...monthly, end: { kind: "total", totalCents: 1000 } } as const;
+    const draft: LinkedEntry = { dueDate: "2026-01-10", status: "draft", amountCents: 300 };
+    const plan = postable(s, [draft], "2026-12-10");
+    expect(plan.map((p) => [p.dueDate, p.amountCents])).toEqual([["2026-02-10", 300], ["2026-03-10", 300], ["2026-04-10", 100]]);
+    // once the Draft is confirmed it is exactly the total
+    expect(postable(s, [{ ...draft, status: "confirmed" }, ...plan.map((p) => posted(p.dueDate, p.amountCents))], "2026-12-10")).toEqual([]);
   });
   it("posts Due dates up to and including the end date, none after", () => {
     const s = { ...monthly, end: { kind: "date", date: "2026-02-10" } } as const;
@@ -61,6 +74,13 @@ describe("describeSchedule", () => {
     const s = { ...monthly, skips: ["2026-02-10"] };
     expect(describeSchedule(s, [posted("2026-01-10")], "2026-01-20").next).toEqual({ dueDate: "2026-03-10", amountCents: 300 });
   });
+  it("shows paid so far from confirmed Expenses only, though Drafts holding a Due date are pending", () => {
+    const draft: LinkedEntry = { dueDate: "2026-01-10", status: "draft", amountCents: 300 };
+    const t = { ...monthly, end: { kind: "total", totalCents: 600 } } as const;
+    const d = describeSchedule(t, [draft], "2026-01-20");
+    expect(d).toMatchObject({ paidSoFarCents: 0, ended: false, next: { dueDate: "2026-02-10", amountCents: 300 } });
+    expect(describeSchedule(t, [draft, posted("2026-02-10")], "2026-02-20")).toMatchObject({ paidSoFarCents: 300, ended: false, next: null });
+  });
   it("has no next Due date when paused or Ended", () => {
     expect(describeSchedule({ ...monthly, paused: true }, [], "2026-01-20").next).toBeNull();
     const done = describeSchedule({ ...monthly, end: { kind: "count", count: 1 } }, [posted("2026-01-10")], "2026-01-20");
@@ -68,8 +88,14 @@ describe("describeSchedule", () => {
   });
   it("is Ended by a date only once today is past it", () => {
     const s = { ...monthly, end: { kind: "date", date: "2026-02-10" } } as const;
-    expect(describeSchedule(s, [], "2026-02-10").ended).toBe(false);
-    expect(describeSchedule(s, [], "2026-02-11").ended).toBe(true);
+    const both = [posted("2026-01-10"), posted("2026-02-10")];
+    expect(describeSchedule(s, both, "2026-02-10").ended).toBe(false);
+    expect(describeSchedule(s, both, "2026-02-11").ended).toBe(true);
+  });
+  it("shows a missed posting before the end date as next, and not Ended, until it is posted", () => {
+    const s = { ...monthly, end: { kind: "date", date: "2026-02-10" } } as const;
+    const d = describeSchedule(s, [posted("2026-01-10")], "2026-06-01");
+    expect(d).toMatchObject({ ended: false, next: { dueDate: "2026-02-10", amountCents: 300 } });
   });
   it("is Ended by a total once paid so far reaches it, and un-ends when an Expense is unlinked", () => {
     const s = { ...monthly, end: { kind: "total", totalCents: 600 } } as const;
@@ -90,5 +116,37 @@ describe("describeSchedule", () => {
     expect(describeSchedule({ ...monthly, end: { kind: "count", count: 5 } }, [posted("2026-01-10")], "2026-01-20").remaining).toEqual({ kind: "count", postings: 4 });
     expect(describeSchedule({ ...monthly, end: { kind: "date", date: "2026-09-10" } }, [], "2026-01-20").remaining).toEqual({ kind: "date", endDate: "2026-09-10" });
     expect(describeSchedule(monthly, [], "2026-01-20")).toMatchObject({ remaining: { kind: "none" }, projectedLastDate: null });
+  });
+});
+
+describe("nextPostFrom", () => {
+  const rule = { firstDueDate: "2026-01-10", dayOfMonth: 10, postFrom: "2026-01-10", hasLinkedDue: true };
+  const edit = { kind: "edit", futureOnly: true, endChanged: false, endedBefore: false } as const;
+  it("moves past today when a future-only field changed and an Entry already holds a Due date", () => {
+    expect(nextPostFrom(edit, rule, "2026-03-15")).toBe("2026-04-10");
+    expect(nextPostFrom(edit, rule, "2026-03-10")).toBe("2026-04-10");
+  });
+  it("uses the new day of month", () => {
+    expect(nextPostFrom(edit, { ...rule, dayOfMonth: 20 }, "2026-03-15")).toBe("2026-03-20");
+  });
+  it("does not move before any Entry holds a Due date, so catch-up survives a typo fix", () => {
+    expect(nextPostFrom(edit, { ...rule, hasLinkedDue: false }, "2026-03-15")).toBe("2026-01-10");
+  });
+  it("does not move for edits to fields that do not touch future postings", () => {
+    expect(nextPostFrom({ ...edit, futureOnly: false }, rule, "2026-03-15")).toBe("2026-01-10");
+    expect(nextPostFrom({ ...edit, futureOnly: false, endChanged: true }, rule, "2026-03-15")).toBe("2026-01-10");
+  });
+  it("moves when the end condition of an Ended Schedule changes, even with nothing linked", () => {
+    const c = { kind: "edit", futureOnly: false, endChanged: true, endedBefore: true } as const;
+    expect(nextPostFrom(c, { ...rule, hasLinkedDue: false }, "2026-03-15")).toBe("2026-04-10");
+  });
+  it("resume starts at the first Due date today or later, never earlier than post_from", () => {
+    expect(nextPostFrom({ kind: "resume" }, rule, "2026-03-10")).toBe("2026-03-10");
+    expect(nextPostFrom({ kind: "resume" }, rule, "2026-03-11")).toBe("2026-04-10");
+    expect(nextPostFrom({ kind: "resume" }, { ...rule, postFrom: "2026-09-10" }, "2026-03-11")).toBe("2026-09-10");
+  });
+  it("un-ending starts after today and never earlier than post_from", () => {
+    expect(nextPostFrom({ kind: "unended" }, rule, "2026-03-10")).toBe("2026-04-10");
+    expect(nextPostFrom({ kind: "unended" }, { ...rule, postFrom: "2026-09-10" }, "2026-03-10")).toBe("2026-09-10");
   });
 });

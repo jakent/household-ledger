@@ -3,7 +3,7 @@
  * Schedule's rule, its linked live Expenses and today's local date. Pure, so
  * the clock and the preview agree and either is easy to change.
  */
-import { dueDatesFrom, type DueRule } from "./due-dates";
+import { dueDatesFrom, firstDueAfter, firstDueOnOrAfter, type DueRule } from "./due-dates";
 
 export type EndCondition =
   | { kind: "none" }
@@ -55,11 +55,17 @@ function confirmedTotals(entries: LinkedEntry[]) {
   return { count: confirmed.length, paid: confirmed.reduce((sum, e) => sum + e.amountCents, 0) };
 }
 
+/** Confirmed Expenses plus Drafts holding a Due date: what the clock must assume will be there. */
+function pendingTotals(entries: LinkedEntry[]) {
+  const counted = entries.filter((e) => e.status === "confirmed" || e.dueDate !== null);
+  return { count: counted.length, paid: counted.reduce((sum, e) => sum + e.amountCents, 0) };
+}
+
 /** Postings still to come, oldest first, as if each were posted in turn; ends where the end condition does. */
 function* upcoming(s: ScheduleFacts, entries: LinkedEntry[]): Generator<Posting> {
   const held = new Set(entries.flatMap((e) => (e.dueDate ? [e.dueDate] : [])));
   const skipped = new Set(s.skips);
-  let { count, paid } = confirmedTotals(entries);
+  let { count, paid } = pendingTotals(entries);
   for (const dueDate of dueDatesFrom(s, s.postFrom)) {
     if (s.end.kind === "count" && count >= s.end.count) return;
     if (s.end.kind === "total" && paid >= s.end.totalCents) return;
@@ -85,28 +91,67 @@ export function postable(s: ScheduleFacts, entries: LinkedEntry[], today: string
 
 export function describeSchedule(s: ScheduleFacts, entries: LinkedEntry[], today: string): ScheduleDescription {
   const { count, paid } = confirmedTotals(entries);
-  const ended =
+  const pending = pendingTotals(entries);
+  const upcomingList = (limit: number) => {
+    const out: Posting[] = [];
+    for (const p of upcoming(s, entries)) {
+      out.push(p);
+      if (out.length >= limit) break;
+    }
+    return out;
+  };
+  const first = upcomingList(1)[0] ?? null;
+  const reached =
     (s.end.kind === "count" && count >= s.end.count) ||
-    (s.end.kind === "date" && today > s.end.date) ||
-    (s.end.kind === "total" && paid >= s.end.totalCents);
+    (s.end.kind === "total" && paid >= s.end.totalCents) ||
+    // a date end is over once it has passed and nothing missed is left to post
+    (s.end.kind === "date" && today > s.end.date && first === null);
 
   let remaining: Remaining = { kind: "none" };
   let projectedLastDate: string | null = null;
-  if (s.end.kind === "count") remaining = { kind: "count", postings: Math.max(0, s.end.count - count) };
+  if (s.end.kind === "count") remaining = { kind: "count", postings: Math.max(0, s.end.count - pending.count) };
   else if (s.end.kind === "date") remaining = { kind: "date", endDate: s.end.date };
   else if (s.end.kind === "total") {
     const left = Math.max(0, s.end.totalCents - paid);
-    remaining = { kind: "total", amountCents: left, postings: Math.ceil(left / s.amountCents) };
-    if (left > 0 && remaining.postings <= MAX_LOOKAHEAD) {
-      let n = 0;
-      for (const p of upcoming(s, entries)) {
-        projectedLastDate = p.dueDate;
-        if (++n >= remaining.postings) break;
-      }
-      if (n < remaining.postings) projectedLastDate = null;
-    }
+    const toGo = upcomingList(MAX_LOOKAHEAD + 1);
+    const within = toGo.length <= MAX_LOOKAHEAD;
+    remaining = { kind: "total", amountCents: left, postings: within ? toGo.length : Math.ceil(Math.max(0, s.end.totalCents - pending.paid) / s.amountCents) };
+    if (within && toGo.length > 0) projectedLastDate = toGo[toGo.length - 1]!.dueDate;
   }
 
-  const next = ended || s.paused ? null : (upcoming(s, entries).next().value ?? null);
-  return { paidSoFarCents: paid, ended, next, remaining, projectedLastDate };
+  return { paidSoFarCents: paid, ended: reached, next: s.paused ? null : first, remaining, projectedLastDate };
+}
+
+/** What changed in a write that may move `post_from`. */
+export type PostFromChange =
+  | { kind: "resume" }
+  /** A write to an Entry took the Schedule from Ended to not Ended. */
+  | { kind: "unended" }
+  | {
+      kind: "edit";
+      /** Amount, Shares, payer, Category or day changed. */
+      futureOnly: boolean;
+      endChanged: boolean;
+      endedBefore: boolean;
+    };
+
+/**
+ * The `post_from` after a change: the earliest Due date the clock may post.
+ * It only moves forward, so a change never back-dates postings, and a Schedule
+ * that has not posted anything yet keeps its catch-up (`hasLinkedDue` false).
+ */
+export function nextPostFrom(change: PostFromChange, s: DueRule & { postFrom: string; hasLinkedDue: boolean }, today: string): string {
+  const later = (a: string, b: string) => (a > b ? a : b);
+  switch (change.kind) {
+    case "resume":
+      return later(s.postFrom, firstDueOnOrAfter(s, today));
+    case "unended":
+      return later(s.postFrom, firstDueAfter(s, today));
+    case "edit": {
+      const unending = change.endChanged && change.endedBefore;
+      if (unending) return later(s.postFrom, firstDueAfter(s, today));
+      if (change.futureOnly && s.hasLinkedDue) return firstDueAfter(s, today);
+      return s.postFrom;
+    }
+  }
 }
