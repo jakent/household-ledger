@@ -16,3 +16,6 @@ Litestream continuously replicates the SQLite file to a private B2 bucket (copy 
 
 ## Domain
 Final domain still to choose; it must be set before the first real Person registers, because passkeys are bound to it.
+
+## Security headers and HSTS
+The app sets CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store` on `/api/*` itself (see [auth.md](auth.md)). **HSTS is Caddy's job**: the Caddyfile for the site must send `Strict-Transport-Security "max-age=31536000; includeSubDomains"` once the final domain is settled; the app does not, since it is also served over plain http on localhost in development.

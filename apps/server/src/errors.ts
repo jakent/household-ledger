@@ -33,7 +33,12 @@ export const ERROR_CODES = [
   "category_in_use",
   // Schedules (docs/spec/schedules.md)
   "invalid_due_date",
+  // Added by auth (docs/spec/auth.md)
+  "unauthenticated",
   "not_permitted",
+  "invite_unusable",
+  "last_passkey",
+  "already_set_up",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
