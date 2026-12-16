@@ -17,9 +17,12 @@ export function makeWorld() {
   });
   const party = (name: string) => h.parties.find((p) => p.name === name)!.id;
   const person = (name: string) => h.people.find((p) => p.displayName === name)!.id;
+  let base = Date.UTC(2026, 0, 1, 12, 0, 0);
   let tick = 0;
   /** A strictly increasing fake clock, so ordering never depends on wall time. */
-  const now = () => new Date(Date.UTC(2026, 0, 1, 12, 0, tick++)).toISOString();
+  const now = () => new Date(base + 1000 * tick++).toISOString();
+  /** Moves the fake clock to noon UTC on a date (which is the same date in New York). */
+  const setToday = (date: string) => { base = Date.parse(`${date}T12:00:00Z`); tick = 0; };
   const as = (name: string | null, channel: Actor["channel"] = "ui", agentName?: string): HouseholdDb =>
     householdDb(db, h.householdId, { personId: name ? person(name) : null, channel, agentName } as Actor, { now });
   return {
@@ -32,6 +35,7 @@ export function makeWorld() {
     /** Avery in the UI. */
     get avery() { return as("Avery"); },
     now,
+    setToday,
   };
 }
 export type World = ReturnType<typeof makeWorld>;

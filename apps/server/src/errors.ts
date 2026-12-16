@@ -31,6 +31,8 @@ export const ERROR_CODES = [
   "actor_required",
   "category_archived",
   "category_in_use",
+  // Schedules (docs/spec/schedules.md)
+  "invalid_due_date",
   // Added by auth (docs/spec/auth.md)
   "unauthenticated",
   "not_permitted",

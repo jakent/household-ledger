@@ -51,7 +51,7 @@ describe("search filters, order and paging", () => {
     const flagged = mk({ date: "2026-01-02", categoryId: utilities.id });
     w.avery.raiseFlag(flagged.id, "hm");
     const draft = w.as("Casey", "mcp", "Claude").createExpense({ date: "2026-01-03", amountCents: 1000, payerPartyId: w.riverside, categoryId: groceries.id });
-    const scheduled = mk({ date: "2026-01-04", scheduleId: sid, dueDate: "2026-01-04" });
+    const scheduled = mk({ date: "2026-01-04", scheduleId: sid, dueDate: "2026-01-01" });
     const settlement = w.avery.createSettlement({ date: "2026-01-05", amountCents: 100, payerPartyId: w.hilltop, payeePartyId: w.riverside });
     const only = (q: Parameters<typeof w.avery.search>[0]) => ids(w.avery.search(q));
     expect(only({ kind: "settlement" })).toEqual([settlement.id]);

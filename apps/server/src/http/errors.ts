@@ -19,6 +19,7 @@ const STATUS: Record<ErrorCode, number> = {
   wrong_kind: 400,
   not_linked: 409,
   schedule_due_taken: 409,
+  invalid_due_date: 400,
   payer_change_needs_shares: 400,
   actor_required: 403,
   category_archived: 409,

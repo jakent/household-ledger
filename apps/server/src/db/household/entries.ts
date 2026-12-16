@@ -4,8 +4,8 @@ import { LedgerError } from "../../errors";
 import { columnsToRule, ruleToColumns } from "../rules";
 import * as t from "../schema";
 import {
-  assertAmount, assertDate, inTransaction, requireActorPerson, requireCategory, requireDraftIfAgent, requireEntryRow,
-  requireLiveEntryRow, requireParty, requirePayingPerson, requireSchedule, requireUsableCategory, type Ctx, type Tx,
+  assertAmount, assertDate, assertDueDateOfSchedule, inTransaction, requireActorPerson, requireCategory, requireDraftIfAgent, requireEntryRow,
+  requireLiveEntryRow, requireParty, requirePayingPerson, requireSchedule, requireScheduleRowAnyState, requireUsableCategory, type Ctx, type Tx,
 } from "./context";
 import { recordHistory, toHistoryView } from "./history";
 import { categoryRules, resolveOrThrow } from "./shares";
@@ -13,6 +13,7 @@ import {
   SETTLEMENT_METHODS, type EntryDetail, type EntryPatch, type EntrySummary, type EntryView, type HistoryView, type NewExpense,
   type NewSettlement, type SettlementMethod, type ShareView, type SharesInput,
 } from "./types";
+import { trackEnded } from "./schedules";
 import { loadEntryView, toFlagView, toNoteView, toSummary } from "./views";
 
 type Action = (typeof t.history.$inferInsert)["action"];
@@ -125,7 +126,7 @@ function changeEntry(tx: Tx, ctx: Ctx, id: string, action: Action, mutate: (at: 
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /** History rows of one subject; an Entry's include those of its Notes. */
-export function historyOf(tx: Tx, ctx: Ctx, kind: "entry" | "category", id: string): HistoryView[] {
+export function historyOf(tx: Tx, ctx: Ctx, kind: "entry" | "category" | "schedule", id: string): HistoryView[] {
   const noteIds = kind === "entry" ? tx.select({ id: t.note.id }).from(t.note).where(eq(t.note.entryId, id)).all().map((n) => n.id) : [];
   return tx.select().from(t.history)
     .where(and(
@@ -138,40 +139,47 @@ export function historyOf(tx: Tx, ctx: Ctx, kind: "entry" | "category", id: stri
     .orderBy(asc(t.history.at), asc(t.history.id)).all().map(toHistoryView);
 }
 
-export const entries = {
-  createExpense: (ctx: Ctx, input: NewExpense): EntryView =>
-    inTransaction(ctx, (tx) => {
-      assertAmount(input.amountCents);
-      assertDate(input.date);
-      requireParty(tx, ctx, input.payerPartyId);
-      if (input.paidByPersonId) requirePayingPerson(tx, ctx, input.paidByPersonId, input.payerPartyId);
-      if (input.categoryId) requireUsableCategory(tx, ctx, input.categoryId);
-      if (input.scheduleId) requireSchedule(tx, ctx, input.scheduleId);
-      if (input.dueDate) {
-        assertDate(input.dueDate, "dueDate");
-        if (!input.scheduleId) throw new LedgerError("invalid_input", "A Due date needs a Schedule.");
-      }
-      const rules = input.shares ?? (input.categoryId ? categoryRules(tx, input.categoryId) : null);
-      if (!rules) throw new LedgerError("no_shares_and_no_category", "Give Shares or a Category with default Shares.");
-      const owed = resolveOrThrow(tx, ctx, input.amountCents, input.payerPartyId, rules);
-      const ynab = ynabId(input.ynabTransactionId);
-      const reason = applyYnabRule(tx, ctx, ynab, input.duplicateReason);
-      assertDueDateFree(tx, input.scheduleId ?? null, input.dueDate ?? null);
+/**
+ * Writes an Expense and its History inside the caller's transaction: the one way an
+ * Expense is created. Callers own the transaction (`createExpense`, the clock), which
+ * is why this is not on `HouseholdDb` and stays out of `index.ts`.
+ */
+export function insertExpense(tx: Tx, ctx: Ctx, input: NewExpense): EntryView {
+    assertAmount(input.amountCents);
+    assertDate(input.date);
+    requireParty(tx, ctx, input.payerPartyId);
+    if (input.paidByPersonId) requirePayingPerson(tx, ctx, input.paidByPersonId, input.payerPartyId);
+    if (input.categoryId) requireUsableCategory(tx, ctx, input.categoryId);
+    const schedule = input.scheduleId ? requireSchedule(tx, ctx, input.scheduleId) : null;
+    if (input.dueDate) {
+      assertDate(input.dueDate, "dueDate");
+      if (!schedule) throw new LedgerError("invalid_input", "A Due date needs a Schedule.");
+      assertDueDateOfSchedule(schedule, input.dueDate);
+    }
+    const rules = input.shares ?? (input.categoryId ? categoryRules(tx, input.categoryId) : null);
+    if (!rules) throw new LedgerError("no_shares_and_no_category", "Give Shares or a Category with default Shares.");
+    const owed = resolveOrThrow(tx, ctx, input.amountCents, input.payerPartyId, rules);
+    const ynab = ynabId(input.ynabTransactionId);
+    const reason = applyYnabRule(tx, ctx, ynab, input.duplicateReason);
+    assertDueDateFree(tx, input.scheduleId ?? null, input.dueDate ?? null);
 
-      const id = ctx.newId();
-      const fields = creationFields(ctx);
-      tx.insert(t.entry).values({
-        id, householdId: ctx.householdId, kind: "expense", payerPartyId: input.payerPartyId,
-        paidByPersonId: input.paidByPersonId ?? null, date: input.date, amountCents: input.amountCents,
-        description: input.description ?? "", categoryId: input.categoryId ?? null, scheduleId: input.scheduleId ?? null,
-        dueDate: input.dueDate ?? null, sourceChat: input.sourceChat ?? null, ynabTransactionId: ynab,
-        duplicateReason: reason, ...fields,
-      }).run();
-      insertShares(tx, id, shareRows(input.payerPartyId, rules, owed));
-      const after = loadEntryView(tx, ctx, id);
-      recordHistory(tx, ctx, { subjectKind: "entry", subjectId: id, action: "create", before: null, after, reason, at: fields.createdAt });
-      return after;
-    }),
+    const id = ctx.newId();
+    const fields = creationFields(ctx);
+    tx.insert(t.entry).values({
+      id, householdId: ctx.householdId, kind: "expense", payerPartyId: input.payerPartyId,
+      paidByPersonId: input.paidByPersonId ?? null, date: input.date, amountCents: input.amountCents,
+      description: input.description ?? "", categoryId: input.categoryId ?? null, scheduleId: input.scheduleId ?? null,
+      dueDate: input.dueDate ?? null, sourceChat: input.sourceChat ?? null, ynabTransactionId: ynab,
+      duplicateReason: reason, ...fields,
+    }).run();
+    insertShares(tx, id, shareRows(input.payerPartyId, rules, owed));
+    const after = loadEntryView(tx, ctx, id);
+    recordHistory(tx, ctx, { subjectKind: "entry", subjectId: id, action: "create", before: null, after, reason, at: fields.createdAt });
+    return after;
+}
+
+export const entries = {
+  createExpense: (ctx: Ctx, input: NewExpense): EntryView => inTransaction(ctx, (tx) => insertExpense(tx, ctx, input)),
 
   createSettlement: (ctx: Ctx, input: NewSettlement): EntryView =>
     inTransaction(ctx, (tx) => {
@@ -207,9 +215,10 @@ export const entries = {
       };
     }),
 
-  getHistory: (ctx: Ctx, subject: { kind: "entry" | "category"; id: string }): HistoryView[] =>
+  getHistory: (ctx: Ctx, subject: { kind: "entry" | "category" | "schedule"; id: string }): HistoryView[] =>
     inTransaction(ctx, (tx) => {
       if (subject.kind === "entry") requireEntryRow(tx, ctx, subject.id);
+      else if (subject.kind === "schedule") requireScheduleRowAnyState(tx, ctx, subject.id);
       else requireCategory(tx, ctx, subject.id);
       return historyOf(tx, ctx, subject.kind, subject.id);
     }),
@@ -234,7 +243,7 @@ export const entries = {
 
   /** An edit that changes nothing writes nothing: no History row, `updatedAt` untouched. */
   editEntry: (ctx: Ctx, id: string, patch: EntryPatch): EntryView =>
-    inTransaction(ctx, (tx) => {
+    inTransaction(ctx, (tx) => trackEnded(tx, ctx, [scheduleOf(tx, id)], () => {
       const row = requireLiveEntryRow(tx, ctx, id);
       requireDraftIfAgent(ctx, row.status);
       const current = loadEntryView(tx, ctx, id);
@@ -317,7 +326,7 @@ export const entries = {
           insertShares(tx, id, newShares);
         }
       }, reason);
-    }),
+    })),
 
   confirmEntry: (ctx: Ctx, id: string): EntryView =>
     inTransaction(ctx, (tx) => {
@@ -339,51 +348,63 @@ export const entries = {
 
   /** Confirmed Entries only (soft); not for agents. */
   deleteEntry: (ctx: Ctx, id: string): EntryView =>
-    inTransaction(ctx, (tx) => {
+    inTransaction(ctx, (tx) => trackEnded(tx, ctx, [scheduleOf(tx, id)], () => {
       const row = requireLiveEntryRow(tx, ctx, id);
       requireDraftIfAgent(ctx, row.status);
       if (row.status !== "confirmed") throw new LedgerError("not_confirmed", `Entry ${id} is a Draft; discard it instead.`);
-      return softDelete(tx, ctx, id, "delete");
-    }),
+      const deleted = softDelete(tx, ctx, id, "delete");
+      return deleted;
+    })),
 
   /** Restoring re-runs the YNAB and Due-date checks; a YNAB duplicate can be overridden with a reason. */
   restoreEntry: (ctx: Ctx, id: string, opts: { duplicateReason?: string } = {}): EntryView =>
-    inTransaction(ctx, (tx) => {
+    inTransaction(ctx, (tx) => trackEnded(tx, ctx, [scheduleOf(tx, id)], () => {
       const row = requireEntryRow(tx, ctx, id);
       requireDraftIfAgent(ctx, "confirmed");
       if (!row.deletedAt) throw new LedgerError("not_deleted", `Entry ${id} is not deleted.`);
       if (row.status !== "confirmed") throw new LedgerError("not_confirmed", `Entry ${id} was a discarded Draft and cannot be restored.`);
       const reason = row.duplicateReason ? null : applyYnabRule(tx, ctx, row.ynabTransactionId, opts.duplicateReason, id);
       assertDueDateFree(tx, row.scheduleId, row.dueDate, id);
-      return changeEntry(tx, ctx, id, "restore", (at) => {
+      const restored = changeEntry(tx, ctx, id, "restore", (at) => {
         tx.update(t.entry).set({ deletedAt: null, updatedAt: at, ...(reason ? { duplicateReason: reason } : {}) }).where(eq(t.entry.id, id)).run();
       }, reason);
-    }),
+      return restored;
+    })),
 
   /** Links an Expense to a Schedule (replacing any link), optionally for one Due date. */
   linkSchedule: (ctx: Ctx, id: string, scheduleId: string, dueDate?: string): EntryView =>
-    inTransaction(ctx, (tx) => {
+    inTransaction(ctx, (tx) => trackEnded(tx, ctx, [scheduleOf(tx, id), scheduleId], () => {
       const row = requireLiveEntryRow(tx, ctx, id);
       requireDraftIfAgent(ctx, row.status);
       if (row.kind !== "expense") throw new LedgerError("wrong_kind", "Only an Expense can be linked to a Schedule.");
-      requireSchedule(tx, ctx, scheduleId);
-      if (dueDate) assertDate(dueDate, "dueDate");
+      const schedule = requireSchedule(tx, ctx, scheduleId);
+      if (dueDate) {
+        assertDate(dueDate, "dueDate");
+        assertDueDateOfSchedule(schedule, dueDate);
+      }
       assertDueDateFree(tx, scheduleId, dueDate ?? null, id);
-      return changeEntry(tx, ctx, id, "link", (at) => {
+      const linked = changeEntry(tx, ctx, id, "link", (at) => {
         tx.update(t.entry).set({ scheduleId, dueDate: dueDate ?? null, updatedAt: at }).where(eq(t.entry.id, id)).run();
       });
-    }),
+      return linked;
+    })),
 
   unlinkSchedule: (ctx: Ctx, id: string): EntryView =>
-    inTransaction(ctx, (tx) => {
+    inTransaction(ctx, (tx) => trackEnded(tx, ctx, [scheduleOf(tx, id)], () => {
       const row = requireLiveEntryRow(tx, ctx, id);
       requireDraftIfAgent(ctx, row.status);
       if (!row.scheduleId) throw new LedgerError("not_linked", `Entry ${id} is not linked to a Schedule.`);
-      return changeEntry(tx, ctx, id, "unlink", (at) => {
+      const unlinked = changeEntry(tx, ctx, id, "unlink", (at) => {
         tx.update(t.entry).set({ scheduleId: null, dueDate: null, updatedAt: at }).where(eq(t.entry.id, id)).run();
       });
-    }),
+      return unlinked;
+    })),
 };
+
+/** The Schedule an Entry is linked to now (null if none or unknown): what a write to it may un-end. */
+function scheduleOf(tx: Tx, id: string): string | null {
+  return tx.select({ s: t.entry.scheduleId }).from(t.entry).where(eq(t.entry.id, id)).get()?.s ?? null;
+}
 
 function softDelete(tx: Tx, ctx: Ctx, id: string, action: "discard" | "delete"): EntryView {
   return changeEntry(tx, ctx, id, action, (at) => {

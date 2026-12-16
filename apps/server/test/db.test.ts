@@ -38,7 +38,7 @@ describe("openDb", () => {
     expect(tables.sort()).toEqual(
       [
         "agent_token", "category", "category_share", "entry", "flag", "history", "household", "invite", "note",
-        "party", "passkey", "person", "schedule", "schedule_share", "schedule_skip", "session", "share",
+        "party", "passkey", "person", "schedule", "schedule_share", "schedule_posting", "schedule_skip", "session", "share",
       ].sort(),
     );
   });
