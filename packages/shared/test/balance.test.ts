@@ -80,6 +80,26 @@ describe("deriveBalances", () => {
   });
 });
 
+describe("deriveBalances with several payers", () => {
+  it("nets Expenses from different payers within one pair across three Parties", () => {
+    const b = deriveBalances([
+      expense("a", { a: 100, b: 400, c: 500 }),
+      expense("b", { a: 250, b: 50, c: 200 }),
+      expense("c", { a: 0, b: 100, c: 900 }),
+    ]);
+    // a-b: b owes a 400, a owes b 250 -> b owes a 150. a-c: c owes a 500. b-c: c owes b 200, b owes c 100 -> c owes b 100.
+    expect(b).toEqual([
+      { debtorPartyId: "b", creditorPartyId: "a", cents: 150 },
+      { debtorPartyId: "c", creditorPartyId: "a", cents: 500 },
+      { debtorPartyId: "c", creditorPartyId: "b", cents: 100 },
+    ]);
+  });
+
+  it("throws on a negative owed amount", () => {
+    expect(() => deriveBalances([expense("a", { a: 100, b: -5 })])).toThrow(/negative/i);
+  });
+});
+
 describe("balanceView", () => {
   const balances = deriveBalances([expense("a", { a: 100, b: 200, c: 300 }), settlement("b", "c", 50)]);
 

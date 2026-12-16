@@ -7,6 +7,8 @@ export type ShareRule =
 export type ShareError =
   | { code: "invalid_amount" }
   | { code: "payer_not_in_parties" }
+  | { code: "duplicate_party"; partyId: string }
+  | { code: "unknown_party"; partyId: string }
   | { code: "missing_rule"; partyId: string }
   | { code: "invalid_rule"; partyId: string }
   | { code: "non_payers_exceed_amount" };
@@ -24,7 +26,7 @@ export interface ResolveSharesInput {
   rules: Readonly<Record<string, ShareRule | undefined>>;
 }
 
-export function isValidShareRule(rule: ShareRule): boolean {
+function isValidShareRule(rule: ShareRule): boolean {
   if (rule.rule === "amount") return Number.isSafeInteger(rule.amountCents) && rule.amountCents >= 0;
   const { numerator: n, denominator: d } = rule;
   return Number.isSafeInteger(n) && Number.isSafeInteger(d) && d > 0 && n >= 0 && n <= d;
@@ -38,7 +40,15 @@ export function resolveShares(input: ResolveSharesInput): ResolveSharesResult {
   const { amountCents, payerPartyId, partyIds, rules } = input;
   const fail = (error: ShareError): ResolveSharesResult => ({ ok: false, error });
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return fail({ code: "invalid_amount" });
-  if (!partyIds.includes(payerPartyId)) return fail({ code: "payer_not_in_parties" });
+  const seen = new Set<string>();
+  for (const partyId of partyIds) {
+    if (seen.has(partyId)) return fail({ code: "duplicate_party", partyId });
+    seen.add(partyId);
+  }
+  if (!seen.has(payerPartyId)) return fail({ code: "payer_not_in_parties" });
+  for (const partyId of Object.keys(rules)) {
+    if (rules[partyId] && !seen.has(partyId)) return fail({ code: "unknown_party", partyId });
+  }
 
   const owedCents: Record<string, number> = {};
   let nonPayerTotal = 0;

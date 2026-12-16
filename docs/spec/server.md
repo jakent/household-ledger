@@ -6,7 +6,7 @@ By assumption for [Hosting, database and Schedule clock](https://github.com/jake
 Node 22, pnpm workspaces, TypeScript strict, Hono on `@hono/node-server`, Drizzle + better-sqlite3 (WAL), zod, `@modelcontextprotocol/sdk`, `@simplewebauthn/server`; React 19 + Vite + TanStack Router/Query in `apps/web`. Vitest everywhere, Playwright for the UI. One process serves the web build, `/api`, `/mcp` and `/healthz`, and runs the Schedule clock.
 
 ## Config (env)
-`DATABASE_PATH`, `PORT`, `ORIGIN`, `RP_ID`, `SETUP_TOKEN`, `WEB_DIST`, `MIGRATIONS_DIR`, `HOUSEHOLD_TIME_ZONE` (seed only; default `America/New_York`), Litestream vars.
+`DATABASE_PATH`, `PORT`, `ORIGIN`, `RP_ID`, `SETUP_TOKEN`, `WEB_DIST`, `MIGRATIONS_DIR`, Litestream vars.
 
 ## Hosting
 One Docker container on the DigitalOcean droplet managed by `droplet-infra`, behind Caddy (plain `reverse_proxy`). Image built by a GitHub Actions release workflow, as training-companion does. Migrations run at startup.

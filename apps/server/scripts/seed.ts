@@ -1,10 +1,6 @@
-import { existsSync, rmSync } from "node:fs";
-import { openDb } from "../src/db/client";
-import { seedHousehold } from "../src/seed";
+import { seedFile } from "../src/seed";
 
-const path = process.env.DATABASE_PATH ?? ".data/household.db";
-for (const f of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(f)) rmSync(f);
-const db = openDb(path);
-seedHousehold(db);
-db.$client.close();
+// A dev fixture only: it never reads DATABASE_PATH, so it cannot touch a real database.
+const path = process.env.SEED_DATABASE_PATH ?? ".data/household.db";
+seedFile(path, { reset: process.argv.includes("--reset") });
 console.log(`Seeded a made-up Household into ${path}`);

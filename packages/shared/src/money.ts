@@ -18,5 +18,5 @@ export function parseDollars(text: string): number | null {
   if (!m) return null;
   const cents = Number(m[2]!.replace(/,/g, "")) * 100 + Number((m[3] ?? "").padEnd(2, "0"));
   if (!Number.isSafeInteger(cents)) return null;
-  return m[1] ? -cents : cents;
+  return m[1] && cents !== 0 ? -cents : cents;
 }

@@ -9,6 +9,7 @@ WebAuthn with resident keys and user verification required. No passwords, no ema
 HttpOnly, Secure, SameSite=Lax cookie holding a random token; only its SHA-256 is stored. Every authenticated request slides `expires_at` to now + 60 days. No absolute cap. Label = passkey name + browser/OS.
 
 ## Getting in
+- **Operator create-household**: `operator create-household --name <name> --time-zone <IANA zone> --party <name> --party <name>` creates the real Household and its Parties. `pnpm db:seed` is a dev fixture only and never touches the real database (it uses `SEED_DATABASE_PATH` and refuses to overwrite a file without `--reset`).
 - **Setup token** (`SETUP_TOKEN` in config): registers the first Person of the seeded Household into a chosen Party. Refused once any Person exists.
 - **Invite**: any signed-in Person creates one for a named new Person in any Party. Single use, 7-day expiry, cancellable. Opening it registers a passkey and creates the Person.
 - **Recovery link**: another Person issues one for an existing Person: single use, 7 days, adds a passkey to that Person.

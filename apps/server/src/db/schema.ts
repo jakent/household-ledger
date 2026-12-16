@@ -9,27 +9,31 @@ import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } fro
 
 const bool = (name: string) => integer(name, { mode: "boolean" }).notNull().default(false);
 
-/** Rule columns shared by category_share, schedule_share and share. */
-const ruleColumns = () => ({
-  rule: text("rule", { enum: ["fraction", "amount"] }).notNull(),
+/** Rule columns shared by category_share, schedule_share and share (`remainder` is the payer's Share row only). */
+const ruleColumns = (rules: readonly ("fraction" | "amount" | "remainder")[]) => ({
+  rule: text("rule", { enum: rules as unknown as ["fraction", "amount", "remainder"] }).notNull(),
   numerator: integer("numerator"),
   denominator: integer("denominator"),
   amountCents: integer("amount_cents"),
 });
 
-const ruleCheck = (name: string) =>
+const ruleCheck = (name: string, allowRemainder = false) =>
   check(
     `${name}_rule_shape`,
     sql.raw(
       `(rule = 'fraction' AND numerator IS NOT NULL AND denominator IS NOT NULL AND amount_cents IS NULL AND denominator > 0 AND numerator >= 0 AND numerator <= denominator)` +
-        ` OR (rule = 'amount' AND amount_cents IS NOT NULL AND numerator IS NULL AND denominator IS NULL AND amount_cents >= 0)`,
+        ` OR (rule = 'amount' AND amount_cents IS NOT NULL AND numerator IS NULL AND denominator IS NULL AND amount_cents >= 0)` +
+        (allowRemainder ? ` OR (rule = 'remainder' AND numerator IS NULL AND denominator IS NULL AND amount_cents IS NULL)` : ""),
     ),
   );
 
 const oneOf = (column: string, values: readonly string[]) =>
   `${column} IN (${values.map((v) => `'${v}'`).join(", ")})`;
 
+const RULES = ["fraction", "amount"] as const;
 const CHANNELS = ["ui", "mcp", "schedule", "import"] as const;
+
+const HISTORY_ACTIONS = ["create", "edit", "confirm", "discard", "delete", "restore", "link", "unlink", "flag", "resolve", "pause", "resume", "skip"] as const;
 
 // Household and people
 
@@ -76,7 +80,7 @@ export const categoryShare = sqliteTable(
   {
     categoryId: text("category_id").notNull().references(() => category.id),
     partyId: text("party_id").notNull().references(() => party.id),
-    ...ruleColumns(),
+    ...ruleColumns(RULES),
   },
   (t) => [primaryKey({ columns: [t.categoryId, t.partyId] }), ruleCheck("category_share")],
 );
@@ -125,6 +129,8 @@ export const entry = sqliteTable(
           ` OR (kind = 'settlement' AND payee_party_id IS NOT NULL AND payee_party_id <> payer_party_id AND category_id IS NULL AND schedule_id IS NULL AND due_date IS NULL)`,
       ),
     ),
+    check("entry_due_date_needs_schedule", sql`${t.dueDate} IS NULL OR ${t.scheduleId} IS NOT NULL`),
+    check("entry_draft_unconfirmed", sql`${t.status} = 'confirmed' OR (${t.confirmedAt} IS NULL AND ${t.confirmedByPersonId} IS NULL)`),
     uniqueIndex("entry_live_ynab_id")
       .on(t.householdId, t.ynabTransactionId)
       .where(sql`${t.deletedAt} IS NULL AND ${t.duplicateReason} IS NULL AND ${t.ynabTransactionId} IS NOT NULL`),
@@ -140,12 +146,12 @@ export const share = sqliteTable(
   {
     entryId: text("entry_id").notNull().references(() => entry.id),
     partyId: text("party_id").notNull().references(() => party.id),
-    ...ruleColumns(),
+    ...ruleColumns(["fraction", "amount", "remainder"]),
     owedCents: integer("owed_cents").notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.entryId, t.partyId] }),
-    ruleCheck("share"),
+    ruleCheck("share", true),
     check("share_owed_nonnegative", sql`${t.owedCents} >= 0`),
   ],
 );
@@ -159,7 +165,7 @@ export const note = sqliteTable("note", {
   createdAt: text("created_at").notNull(),
   editedAt: text("edited_at"),
   deletedAt: text("deleted_at"),
-});
+}, (t) => [check("note_channel", sql.raw(oneOf("channel", CHANNELS)))]);
 
 export const flag = sqliteTable(
   "flag",
@@ -203,6 +209,15 @@ export const schedule = sqliteTable(
     check("schedule_day_of_month", sql`${t.dayOfMonth} BETWEEN 1 AND 28`),
     check("schedule_amount_positive", sql`${t.amountCents} > 0`),
     check("schedule_end_kind", sql.raw(oneOf("end_kind", ["none", "count", "date", "total"]))),
+    check(
+      "schedule_end_fields",
+      sql.raw(
+        `(end_kind = 'none' AND end_count IS NULL AND end_date IS NULL AND end_total_cents IS NULL)` +
+          ` OR (end_kind = 'count' AND end_count IS NOT NULL AND end_count >= 1 AND end_date IS NULL AND end_total_cents IS NULL)` +
+          ` OR (end_kind = 'date' AND end_date IS NOT NULL AND end_count IS NULL AND end_total_cents IS NULL)` +
+          ` OR (end_kind = 'total' AND end_total_cents IS NOT NULL AND end_total_cents > 0 AND end_count IS NULL AND end_date IS NULL)`,
+      ),
+    ),
   ],
 );
 
@@ -211,7 +226,7 @@ export const scheduleShare = sqliteTable(
   {
     scheduleId: text("schedule_id").notNull().references(() => schedule.id),
     partyId: text("party_id").notNull().references(() => party.id),
-    ...ruleColumns(),
+    ...ruleColumns(RULES),
   },
   (t) => [primaryKey({ columns: [t.scheduleId, t.partyId] }), ruleCheck("schedule_share")],
 );
@@ -225,23 +240,25 @@ export const scheduleSkip = sqliteTable(
   (t) => [primaryKey({ columns: [t.scheduleId, t.dueDate] })],
 );
 
-// History (append-only; the M1 HouseholdDb is its only writer)
+// History (append-only in code, not by trigger: undoing an import deletes its History rows)
 
 export const history = sqliteTable("history", {
   id: text("id").primaryKey(),
   householdId: text("household_id").notNull().references(() => household.id),
   subjectKind: text("subject_kind", { enum: ["entry", "schedule", "note", "category"] }).notNull(),
   subjectId: text("subject_id").notNull(),
-  action: text("action", {
-    enum: ["create", "edit", "confirm", "discard", "delete", "restore", "link", "unlink", "flag", "resolve", "pause", "resume", "skip"],
-  }).notNull(),
+  action: text("action", { enum: HISTORY_ACTIONS }).notNull(),
   actorPersonId: text("actor_person_id").references(() => person.id),
   channel: text("channel", { enum: CHANNELS }).notNull(),
   at: text("at").notNull(),
   beforeJson: text("before_json"),
   afterJson: text("after_json"),
   reason: text("reason"),
-});
+}, (t) => [
+  check("history_subject_kind", sql.raw(oneOf("subject_kind", ["entry", "schedule", "note", "category"]))),
+  check("history_action", sql.raw(oneOf("action", HISTORY_ACTIONS))),
+  check("history_channel", sql.raw(oneOf("channel", CHANNELS))),
+]);
 
 // Auth
 

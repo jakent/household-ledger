@@ -1,5 +1,8 @@
 import { resolveShares, type ShareRule } from "@hl/shared";
+import { existsSync, rmSync } from "node:fs";
 import { ulid } from "ulid";
+import { openDb } from "./db/client";
+import { ruleToColumns } from "./db/rules";
 import type { Db } from "./db/client";
 import * as t from "./db/schema";
 
@@ -31,9 +34,9 @@ export function seedHousehold(db: Db) {
     { id: cleaning, householdId, name: "Cleaning" },
   ]).run();
   db.insert(t.categoryShare).values([
-    ...partyIds.map((partyId) => ({ categoryId: groceries, partyId, ...half, rule: "fraction" as const, amountCents: null })),
-    { categoryId: cleaning, partyId: riverside, rule: "fraction" as const, numerator: 1, denominator: 2, amountCents: null },
-    { categoryId: cleaning, partyId: hilltop, rule: "amount" as const, numerator: null, denominator: null, amountCents: 4000 },
+    ...partyIds.map((partyId) => ({ categoryId: groceries, partyId, ...ruleToColumns(half) })),
+    { categoryId: cleaning, partyId: riverside, ...ruleToColumns(half) },
+    { categoryId: cleaning, partyId: hilltop, ...ruleToColumns({ rule: "amount", amountCents: 4000 }) },
   ]).run();
 
   const expense = (o: { date: string; description: string; amountCents: number; payer: string; payerPerson: string; categoryId: string; rules: Record<string, ShareRule>; status?: "draft" | "confirmed" }) => {
@@ -48,16 +51,10 @@ export function seedHousehold(db: Db) {
       confirmedByPersonId: confirmed ? o.payerPerson : null, confirmedAt: confirmed ? NOW : null,
       sourceAgent: confirmed ? null : "seed-agent", createdAt: NOW, updatedAt: NOW,
     }).run();
-    db.insert(t.share).values(partyIds.map((partyId) => {
-      const rule = partyId === o.payer ? null : o.rules[partyId]!;
-      return {
-        entryId: id, partyId, owedCents: resolved.owedCents[partyId]!,
-        rule: rule?.rule ?? ("fraction" as const),
-        numerator: rule?.rule === "fraction" ? rule.numerator : rule ? null : 0,
-        denominator: rule?.rule === "fraction" ? rule.denominator : rule ? null : 1,
-        amountCents: rule?.rule === "amount" ? rule.amountCents : null,
-      };
-    })).run();
+    db.insert(t.share).values(partyIds.map((partyId) => ({
+      entryId: id, partyId, owedCents: resolved.owedCents[partyId]!,
+      ...ruleToColumns(partyId === o.payer ? "remainder" : o.rules[partyId]!),
+    }))).run();
     return id;
   };
 
@@ -74,4 +71,15 @@ export function seedHousehold(db: Db) {
   }).run();
 
   return { householdId, parties: { riverside, hilltop } };
+}
+
+/** Writes a seeded dev database file. Refuses to touch an existing file unless `reset`. */
+export function seedFile(path: string, opts: { reset?: boolean } = {}) {
+  const files = [path, `${path}-wal`, `${path}-shm`];
+  if (existsSync(path) && !opts.reset) throw new Error(`${path} already exists; pass --reset to replace it.`);
+  for (const f of files) if (existsSync(f)) rmSync(f);
+  const db = openDb(path);
+  const seeded = seedHousehold(db);
+  db.$client.close();
+  return seeded;
 }

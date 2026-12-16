@@ -31,7 +31,10 @@ export interface PairBalance {
   cents: number;
 }
 
-/** What each pair of Parties owes, from confirmed, non-deleted Entries; square pairs are left out. */
+/**
+ * What each pair of Parties owes, from confirmed, non-deleted Entries; square pairs are left out.
+ * Throws on a negative owed amount: Shares are never negative, so that is corrupt data.
+ */
 export function deriveBalances(entries: readonly BalanceEntry[]): PairBalance[] {
   // Net per ordered pair, keyed with the lower id first: positive means the higher id owes the lower.
   const net = new Map<string, number>();
@@ -46,7 +49,10 @@ export function deriveBalances(entries: readonly BalanceEntry[]): PairBalance[] 
   for (const e of entries) {
     if (e.status !== "confirmed" || e.deletedAt !== null) continue;
     if (e.kind === "expense") {
-      for (const s of e.shares) owe(s.partyId, e.payerPartyId, s.owedCents);
+      for (const s of e.shares) {
+        if (s.owedCents < 0) throw new Error(`Negative owed amount for Party ${s.partyId}`);
+        owe(s.partyId, e.payerPartyId, s.owedCents);
+      }
     } else {
       owe(e.payeePartyId, e.payerPartyId, e.amountCents);
     }

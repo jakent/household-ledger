@@ -71,7 +71,9 @@ CREATE TABLE `entry` (
 	CONSTRAINT "entry_amount_positive" CHECK("entry"."amount_cents" > 0),
 	CONSTRAINT "entry_channel" CHECK(created_channel IN ('ui', 'mcp', 'schedule', 'import')),
 	CONSTRAINT "entry_settlement_method" CHECK(settlement_method IS NULL OR settlement_method IN ('venmo', 'zelle', 'cash', 'other')),
-	CONSTRAINT "entry_kind_shape" CHECK((kind = 'expense' AND payee_party_id IS NULL AND settlement_method IS NULL) OR (kind = 'settlement' AND payee_party_id IS NOT NULL AND payee_party_id <> payer_party_id AND category_id IS NULL AND schedule_id IS NULL AND due_date IS NULL))
+	CONSTRAINT "entry_kind_shape" CHECK((kind = 'expense' AND payee_party_id IS NULL AND settlement_method IS NULL) OR (kind = 'settlement' AND payee_party_id IS NOT NULL AND payee_party_id <> payer_party_id AND category_id IS NULL AND schedule_id IS NULL AND due_date IS NULL)),
+	CONSTRAINT "entry_due_date_needs_schedule" CHECK("entry"."due_date" IS NULL OR "entry"."schedule_id" IS NOT NULL),
+	CONSTRAINT "entry_draft_unconfirmed" CHECK("entry"."status" = 'confirmed' OR ("entry"."confirmed_at" IS NULL AND "entry"."confirmed_by_person_id" IS NULL))
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `entry_live_ynab_id` ON `entry` (`household_id`,`ynab_transaction_id`) WHERE "entry"."deleted_at" IS NULL AND "entry"."duplicate_reason" IS NULL AND "entry"."ynab_transaction_id" IS NOT NULL;--> statement-breakpoint
@@ -107,7 +109,10 @@ CREATE TABLE `history` (
 	`after_json` text,
 	`reason` text,
 	FOREIGN KEY (`household_id`) REFERENCES `household`(`id`) ON UPDATE no action ON DELETE no action,
-	FOREIGN KEY (`actor_person_id`) REFERENCES `person`(`id`) ON UPDATE no action ON DELETE no action
+	FOREIGN KEY (`actor_person_id`) REFERENCES `person`(`id`) ON UPDATE no action ON DELETE no action,
+	CONSTRAINT "history_subject_kind" CHECK(subject_kind IN ('entry', 'schedule', 'note', 'category')),
+	CONSTRAINT "history_action" CHECK(action IN ('create', 'edit', 'confirm', 'discard', 'delete', 'restore', 'link', 'unlink', 'flag', 'resolve', 'pause', 'resume', 'skip')),
+	CONSTRAINT "history_channel" CHECK(channel IN ('ui', 'mcp', 'schedule', 'import'))
 );
 --> statement-breakpoint
 CREATE TABLE `household` (
@@ -147,7 +152,8 @@ CREATE TABLE `note` (
 	`edited_at` text,
 	`deleted_at` text,
 	FOREIGN KEY (`entry_id`) REFERENCES `entry`(`id`) ON UPDATE no action ON DELETE no action,
-	FOREIGN KEY (`author_person_id`) REFERENCES `person`(`id`) ON UPDATE no action ON DELETE no action
+	FOREIGN KEY (`author_person_id`) REFERENCES `person`(`id`) ON UPDATE no action ON DELETE no action,
+	CONSTRAINT "note_channel" CHECK(channel IN ('ui', 'mcp', 'schedule', 'import'))
 );
 --> statement-breakpoint
 CREATE TABLE `party` (
@@ -207,7 +213,8 @@ CREATE TABLE `schedule` (
 	FOREIGN KEY (`category_id`) REFERENCES `category`(`id`) ON UPDATE no action ON DELETE no action,
 	CONSTRAINT "schedule_day_of_month" CHECK("schedule"."day_of_month" BETWEEN 1 AND 28),
 	CONSTRAINT "schedule_amount_positive" CHECK("schedule"."amount_cents" > 0),
-	CONSTRAINT "schedule_end_kind" CHECK(end_kind IN ('none', 'count', 'date', 'total'))
+	CONSTRAINT "schedule_end_kind" CHECK(end_kind IN ('none', 'count', 'date', 'total')),
+	CONSTRAINT "schedule_end_fields" CHECK((end_kind = 'none' AND end_count IS NULL AND end_date IS NULL AND end_total_cents IS NULL) OR (end_kind = 'count' AND end_count IS NOT NULL AND end_count >= 1 AND end_date IS NULL AND end_total_cents IS NULL) OR (end_kind = 'date' AND end_date IS NOT NULL AND end_count IS NULL AND end_total_cents IS NULL) OR (end_kind = 'total' AND end_total_cents IS NOT NULL AND end_total_cents > 0 AND end_count IS NULL AND end_date IS NULL))
 );
 --> statement-breakpoint
 CREATE TABLE `schedule_share` (
@@ -253,6 +260,6 @@ CREATE TABLE `share` (
 	PRIMARY KEY(`entry_id`, `party_id`),
 	FOREIGN KEY (`entry_id`) REFERENCES `entry`(`id`) ON UPDATE no action ON DELETE no action,
 	FOREIGN KEY (`party_id`) REFERENCES `party`(`id`) ON UPDATE no action ON DELETE no action,
-	CONSTRAINT "share_rule_shape" CHECK((rule = 'fraction' AND numerator IS NOT NULL AND denominator IS NOT NULL AND amount_cents IS NULL AND denominator > 0 AND numerator >= 0 AND numerator <= denominator) OR (rule = 'amount' AND amount_cents IS NOT NULL AND numerator IS NULL AND denominator IS NULL AND amount_cents >= 0)),
+	CONSTRAINT "share_rule_shape" CHECK((rule = 'fraction' AND numerator IS NOT NULL AND denominator IS NOT NULL AND amount_cents IS NULL AND denominator > 0 AND numerator >= 0 AND numerator <= denominator) OR (rule = 'amount' AND amount_cents IS NOT NULL AND numerator IS NULL AND denominator IS NULL AND amount_cents >= 0) OR (rule = 'remainder' AND numerator IS NULL AND denominator IS NULL AND amount_cents IS NULL)),
 	CONSTRAINT "share_owed_nonnegative" CHECK("share"."owed_cents" >= 0)
 );

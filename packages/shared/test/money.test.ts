@@ -23,6 +23,7 @@ describe("parseDollars", () => {
     expect(parseDollars("142")).toBe(14200);
     expect(parseDollars("0.5")).toBe(50);
     expect(parseDollars("-3.10")).toBe(-310);
+    expect(Object.is(parseDollars("-0"), 0)).toBe(true);
   });
   it("returns null for anything that is not an exact dollar amount", () => {
     expect(parseDollars("")).toBeNull();

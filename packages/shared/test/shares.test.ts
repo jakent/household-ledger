@@ -90,4 +90,35 @@ describe("resolveShares", () => {
       expect(r).toEqual({ ok: false, error: { code: "invalid_amount" } });
     }
   });
+
+  it("refuses duplicate Parties", () => {
+    const r = resolveShares({ amountCents: 1000, payerPartyId: "a", partyIds: ["a", "b", "b"], rules: { b: half } });
+    expect(r).toEqual({ ok: false, error: { code: "duplicate_party", partyId: "b" } });
+  });
+
+  it("refuses a rule for a Party that is not in the Household", () => {
+    const r = resolveShares({ amountCents: 1000, payerPartyId: "a", partyIds: ["a", "b"], rules: { b: half, z: half } });
+    expect(r).toEqual({ ok: false, error: { code: "unknown_party", partyId: "z" } });
+  });
+
+  it("refuses non-payer fractions that add to more than the whole", () => {
+    const twoThirds: ShareRule = { rule: "fraction", numerator: 2, denominator: 3 };
+    const r = resolveShares({ amountCents: 1000, payerPartyId: "a", partyIds: ["a", "b", "c"], rules: { b: twoThirds, c: twoThirds } });
+    expect(r).toEqual({ ok: false, error: { code: "non_payers_exceed_amount" } });
+  });
+
+  it("accepts an amount rule exactly equal to the total", () => {
+    const r = resolveShares({ amountCents: 1000, payerPartyId: "a", partyIds: ["a", "b"], rules: { b: { rule: "amount", amountCents: 1000 } } });
+    expect(owed(r)).toEqual({ a: 0, b: 1000 });
+  });
+
+  it("mixes amount and fraction rules across three Parties", () => {
+    const r = resolveShares({ amountCents: 10001, payerPartyId: "a", partyIds: ["a", "b", "c"], rules: { b: { rule: "amount", amountCents: 2500 }, c: half } });
+    expect(owed(r)).toEqual({ a: 2501, b: 2500, c: 5000 });
+  });
+
+  it("splits an odd-cent amount in thirds with the payer in the middle", () => {
+    const r = resolveShares({ amountCents: 1001, payerPartyId: "b", partyIds: ["a", "b", "c"], rules: { a: third, c: third } });
+    expect(owed(r)).toEqual({ a: 333, b: 335, c: 333 });
+  });
 });
