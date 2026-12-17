@@ -24,6 +24,22 @@ test("the page loads with no Content-Security-Policy violation", async ({ page }
   expect(violations).toEqual([]);
 });
 
+test("a phone can install the app to its home screen", async ({ page }) => {
+  await page.goto("/");
+  const cdp = await page.context().newCDPSession(page);
+  const manifest = await cdp.send("Page.getAppManifest");
+  expect(manifest.url).toMatch(/\/manifest\.webmanifest$/);
+  expect(manifest.errors).toEqual([]);
+  const { installabilityErrors } = await cdp.send("Page.getInstallabilityErrors");
+  // Playwright's contexts are incognito, where Chrome never installs; anything else is ours.
+  expect(installabilityErrors.filter((e) => e.errorId !== "in-incognito")).toEqual([]);
+
+  for (const [path, type] of [["/manifest.webmanifest", "application/manifest+json"], ["/apple-touch-icon.png", "image/png"], ["/icon.svg", "image/svg+xml"]] as const) {
+    const res = await page.request.get(path);
+    expect(res.headers()["content-type"], path).toContain(type);
+  }
+});
+
 test("the first Person registers with the setup token, signs out and back in, and invites a second Person by a fragment link", async ({ page, browser, baseURL }) => {
   await addVirtualAuthenticator(page);
   await page.goto("/");
