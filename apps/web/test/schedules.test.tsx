@@ -1,5 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fullDate, money } from "../src/lib/format";
 import { FakeLedger, schedule } from "./fakeApi";
 import { renderApp } from "./render";
 
@@ -41,6 +42,17 @@ describe("Schedules tab", () => {
     expect(within(screen.getByRole("link", { name: /Dated/ })).getByText("Ends Jun 10, 2027")).toBeInTheDocument();
   });
 
+  it("shows paid so far on a Schedule with no end, and on count and date ends", async () => {
+    renderApp("/schedules", ledgerWith(
+      { id: "n", description: "Open", paidSoFarCents: 123456 },
+      { id: "a", description: "Counted", paidSoFarCents: 20000, end: { kind: "count", count: 6 }, remaining: { kind: "count", postings: 4 } },
+      { id: "b", description: "Dated", paidSoFarCents: 5000, end: { kind: "date", date: "2027-06-10" }, remaining: { kind: "date", endDate: "2027-06-10" } },
+    ));
+    expect(within(await screen.findByRole("link", { name: /Open/ })).getByText("$1,234.56 paid so far")).toBeInTheDocument();
+    expect(within(screen.getByRole("link", { name: /Counted/ })).getByText("$200.00 paid so far")).toBeInTheDocument();
+    expect(within(screen.getByRole("link", { name: /Dated/ })).getByText("$50.00 paid so far")).toBeInTheDocument();
+  });
+
   it("marks Paused and Ended Schedules, which have no next Due date", async () => {
     renderApp("/schedules", ledgerWith(
       { id: "a", description: "Held", pausedAt: "2026-12-01T00:00:00Z", next: null },
@@ -78,6 +90,20 @@ describe("Schedule detail", () => {
     expect(within(dates).getAllByRole("listitem").map((li) => li.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("Jan 10"), expect.stringContaining("Feb 10")]));
     expect(within(screen.getByRole("region", { name: "Expenses" })).getByRole("link", { name: /Internet Dec/ })).toHaveAttribute("href", "/entries/e1");
     expect(within(screen.getByRole("region", { name: "History" })).getByText(/Avery/)).toBeInTheDocument();
+  });
+
+  it("lists many linked Expenses newest first, each with its date and amount", async () => {
+    const expenses = Array.from({ length: 100 }, (_, i) => {
+      const month = String((i % 12) + 1).padStart(2, "0");
+      return { id: `e${i}`, kind: "expense" as const, status: "confirmed" as const, date: `${2018 + Math.floor(i / 12)}-${month}-05`, amountCents: 1000 + i, description: `Bill ${i}` };
+    }).sort((a, b) => a.date.localeCompare(b.date));
+    renderApp("/schedules/s1", detail({ expenses }));
+    const items = within(await screen.findByRole("region", { name: "Expenses" })).getAllByRole("listitem");
+    expect(items).toHaveLength(100);
+    expect(items[0]).toHaveTextContent(`${expenses[99]!.description}`);
+    expect(items[0]).toHaveTextContent(fullDate(expenses[99]!.date));
+    expect(items[0]).toHaveTextContent(money(expenses[99]!.amountCents));
+    expect(items[99]).toHaveTextContent(expenses[0]!.description);
   });
 
   it("lists the server's upcoming postings with amounts, so a month held elsewhere is absent", async () => {

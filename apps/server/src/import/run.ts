@@ -1,3 +1,4 @@
+import { formatCents } from "@hl/shared";
 import { readFileSync } from "node:fs";
 import { soleHouseholdId } from "../db/bootstrap";
 import type { Db } from "../db/client";
@@ -64,3 +65,14 @@ export function undoImport(db: Db): string {
   const { deleted } = householdDb(db, soleHouseholdId(db), { channel: "import", personId: null }).undoImport();
   return `Deleted ${deleted} imported Entries with their Shares and History.`;
 }
+
+/** Links imported Expenses matching `text` to a Schedule (no Due date). A dry run unless `commit`. */
+export function linkSchedule(db: Db, o: { scheduleId: string; text: string; commit: boolean }): string {
+  const r = householdDb(db, soleHouseholdId(db), { channel: "import", personId: null }).linkImportedToSchedule(o.scheduleId, o.text, { dryRun: !o.commit });
+  const n = (count: number) => `${count} ${count === 1 ? "Expense" : "Expenses"}`;
+  const skipped = r.alreadyLinked ? ` ${r.alreadyLinked} already linked, skipped.` : "";
+  if (o.commit) return `Linked ${n(r.matched)} totalling ${formatCents(r.totalCents)}${range(r)}.${skipped}`;
+  return `Would link ${n(r.matched)} totalling ${formatCents(r.totalCents)}${range(r)}.${skipped}\nDry run: nothing written. Add --commit to link them.`;
+}
+
+const range = (r: { firstDate: string | null; lastDate: string | null }) => (r.firstDate ? ` (${r.firstDate} to ${r.lastDate})` : "");

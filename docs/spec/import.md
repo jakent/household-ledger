@@ -41,6 +41,6 @@ The check runs on what was written: inside the write transaction (dry run and `-
 ## All or nothing, once
 `--commit` writes everything in one transaction. It is refused if any Entry with channel `import` already exists. `operator undo-import` hard-deletes every `import` Entry (and its Shares and History) in one transaction, refused once any non-import Entry exists, so it is for rehearsals before go-live only.
 
-## Cutover (by hand, in the UI, after the import)
-- Link imported Expenses to Schedules where their paid-so-far should count (Schedule detail → link).
+## Cutover (after the import)
 - Create the real Schedules with first Due dates on the 1st after the Opening Balance. Their real amounts are private and never committed.
+- Link imported Expenses to each Schedule with `operator link-schedule <schedule-id> --description <text> [--commit]`, so its paid so far and linked-Expenses list include payments made before the ledger took over. It matches confirmed, live, unlinked Expenses created by the `import` channel, in the Schedule's Household, whose description contains `<text>` (case-insensitive); Settlements never match. They are linked **without a Due date**, so no month is held and the clock is unaffected. Without `--commit` it is a dry run that prints the count, the total, the date range and that nothing was written; `--commit` links them all in one transaction, each recorded in History (channel `import`, no actor). Matching Expenses already linked to a Schedule are skipped and counted; zero matches is not an error; an unknown or deleted Schedule is `not_found`; only the import actor may do it (`not_permitted`). Re-running after a commit links nothing new. `undo-import` still works afterwards and removes the link History with the Entries.

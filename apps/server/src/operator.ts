@@ -4,7 +4,7 @@ import type { Config } from "./config";
 import { createHousehold, householdExists } from "./db/bootstrap";
 import type { Db } from "./db/client";
 import { LedgerError } from "./errors";
-import { importSplitwise, undoImport } from "./import/run";
+import { importSplitwise, linkSchedule, undoImport } from "./import/run";
 
 export interface OperatorDeps {
   db: Db;
@@ -17,7 +17,8 @@ const USAGE = `Usage:
   operator recovery-link <person-id>
   operator deactivate <person-id>
   operator import-splitwise <export.csv> --map <mapping.json> [--commit]
-  operator undo-import`;
+  operator undo-import
+  operator link-schedule <schedule-id> --description <text> [--commit]`;
 
 const bad = (message: string) => new LedgerError("invalid_input", `${message}\n${USAGE}`);
 
@@ -55,6 +56,12 @@ export function runOperator(argv: string[], { db, config, now = Date.now }: Oper
       if (positionals.length !== 1) throw bad("One export.csv path is required.");
       if (!values.map) throw bad("--map <mapping.json> is required.");
       return importSplitwise(db, { csvPath: positionals[0]!, mappingPath: values.map, commit: !!values.commit });
+    }
+    case "link-schedule": {
+      const { values, positionals } = parseArgs({ args: rest, options: { description: { type: "string" }, commit: { type: "boolean" } }, allowPositionals: true, strict: true });
+      if (positionals.length !== 1) throw bad("A schedule id is required.");
+      if (!values.description?.trim()) throw bad("--description <text> is required.");
+      return linkSchedule(db, { scheduleId: positionals[0]!, text: values.description, commit: !!values.commit });
     }
     case "undo-import":
       return undoImport(db);

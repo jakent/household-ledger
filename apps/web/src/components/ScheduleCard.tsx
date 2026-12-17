@@ -6,9 +6,10 @@ import { scheduleProgress, scheduleState, whoOwes } from "../lib/schedules";
 /** The progress line and bar for a Schedule's end condition. */
 export function ScheduleProgress({ schedule }: { schedule: ScheduleView }) {
   const p = scheduleProgress(schedule);
-  if (p.kind === "none") return null;
-  if (p.kind === "count") return <p className="entry-meta">{p.postingsLeft === 1 ? "1 posting left" : `${p.postingsLeft} postings left`}</p>;
-  if (p.kind === "date") return <p className="entry-meta">Ends {fullDate(p.endDate)}</p>;
+  const paid = <p className="entry-meta">{money(p.paidCents)} paid so far</p>;
+  if (p.kind === "none") return paid;
+  if (p.kind === "count") return <>{paid}<p className="entry-meta">{p.postingsLeft === 1 ? "1 posting left" : `${p.postingsLeft} postings left`}</p></>;
+  if (p.kind === "date") return <>{paid}<p className="entry-meta">Ends {fullDate(p.endDate)}</p></>;
   return (
     <>
       <p className="entry-meta">{money(p.paidCents)} paid · {money(p.leftCents)} left</p>
