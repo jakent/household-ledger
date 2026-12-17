@@ -4,14 +4,15 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { z } from "zod";
-import type { MeView } from "@hl/shared";import { createAuth, type Identity } from "./auth";
+import { LoginVerify, RegisterOptions, RegisterVerify, type MeView } from "@hl/shared";
+import { createAuth, type Identity } from "./auth";
 import type { Config } from "./config";
 import type { Db } from "./db/client";
 import { householdDb, type HouseholdDb } from "./db/household";
 import { LedgerError } from "./errors";
 import { accountRoutes } from "./http/account";
 import { householdRoutes } from "./http/household";
+import { parseBody } from "./http/input";
 import { ledgerRoutes } from "./http/ledger";
 import { toHttpError } from "./http/errors";
 import { mcpRoutes } from "./mcp/routes";
@@ -47,13 +48,6 @@ export interface AppDeps {
   /** Receives one line per request: method, path, status, timing. */
   log?: (line: string) => void;
 }
-
-const SetupIntent = z.object({ intent: z.literal("setup"), setupToken: z.string().default(""), partyId: z.string(), displayName: z.string().trim().min(1).max(60) });
-const InviteIntent = z.object({ intent: z.literal("invite"), token: z.string() });
-const RecoveryIntent = z.object({ intent: z.literal("recovery"), token: z.string() });
-const AddPasskeyIntent = z.object({ intent: z.literal("addPasskey") });
-const RegisterOptions = z.discriminatedUnion("intent", [SetupIntent, InviteIntent, RecoveryIntent, AddPasskeyIntent]);
-const RegisterVerify = z.object({ name: z.string().trim().min(1).max(60), response: z.looseObject({ id: z.string() }) });
 
 export function createApp({ config, db, now = Date.now, log = console.log }: AppDeps) {
   const { identity, accounts } = createAuth({ db, config, now });
@@ -114,14 +108,14 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
   api.get("/auth/status", (c) => c.json(accounts.status(c.req.header("x-setup-token"))));
 
   api.post("/auth/register/options", async (c) => {
-    const body = RegisterOptions.parse(await c.req.json().catch(() => ({})));
+    const body = await parseBody(c, RegisterOptions);
     const { options, challengeId } = await accounts.beginRegistration(body, c.get("session"));
     setChallengeCookie(c, challengeId);
     return c.json(options);
   });
 
   api.post("/auth/register/verify", async (c) => {
-    const body = RegisterVerify.parse(await c.req.json().catch(() => ({})));
+    const body = await parseBody(c, RegisterVerify);
     const { session } = await accounts.finishRegistration({
       challengeId: takeChallengeCookie(c),
       response: body.response as never,
@@ -139,7 +133,7 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
   });
 
   api.post("/auth/login/verify", async (c) => {
-    const body = z.object({ response: z.looseObject({ id: z.string() }) }).parse(await c.req.json().catch(() => ({})));
+    const body = await parseBody(c, LoginVerify);
     const { session } = await accounts.finishSignIn({ challengeId: takeChallengeCookie(c), response: body.response as never, userAgent: c.req.header("user-agent") ?? "" });
     startSession(c, session);
     return c.json({ ok: true });

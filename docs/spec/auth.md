@@ -29,6 +29,8 @@ Operator commands read the server's environment (`DATABASE_PATH`, `ORIGIN`, …)
 **Limits and headers.** Bodies on `/api` are capped at 64 KB (413 `payload_too_large`). Every response carries `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`; `/api/*` responses also carry `Cache-Control: no-store`. HSTS is Caddy's job (see server.md).
 
 ## Settings → Account
+Every body on these routes and on the sign-in routes (`register/options`, `register/verify`, `login/verify`) goes through the same `parseBody` as the ledger routes: JSON only (415 `unsupported_media_type`) and a strict schema from `packages/shared/src/api.ts` (an unknown field is 400 `invalid_input`). The authenticator's `response` object is the one loose part: WebAuthn's library checks it.
+
 `/api/account/…`: `GET devices`, `DELETE devices/:id`; `GET passkeys`, `PATCH`/`DELETE passkeys/:id`; `GET`/`POST agent-tokens`, `DELETE agent-tokens/:id` (revoking keeps the row, with `revokedAt`); `GET`/`POST invites`, `DELETE invites/:id`; `GET`/`POST recovery-links`, `DELETE recovery-links/:id`; `GET household` (Parties and People, for choosing whom to recover). Adding a passkey while signed in is `register/options` with `{intent: "addPasskey"}`; the plan is bound to that session, and verify is refused (401) if the session has ended or the Person is deactivated in between.
 
 Signed-in devices (sign out any one), passkeys (rename, remove; removing ends its sessions; the last one can't be removed), connected agents (create, revoke), pending Invites (cancel).

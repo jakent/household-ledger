@@ -42,3 +42,32 @@ describe("Source fields from the UI", () => {
     expect(w.avery.restoreEntry(imported.id, { duplicateReason: "two charges" }).duplicateReason).toBe("two charges");
   });
 });
+
+describe("editDraft", () => {
+  it("is refused as not_a_draft for a confirmed Entry, whoever calls it", () => {
+    const { w, base } = setup();
+    const confirmed = w.avery.createExpense(base);
+    expect(refusal(() => w.avery.editDraft(confirmed.id, { amountCents: 1 })).code).toBe("not_a_draft");
+    expect(refusal(() => w.avery.editDraft(confirmed.id, {})).code).toBe("not_a_draft");
+    expect(w.avery.getEntry(confirmed.id).amountCents).toBe(base.amountCents);
+  });
+
+  it("lets the mcp channel change a Draft's Source, and the YNAB rule and duplicate_reason apply", () => {
+    const { w, base } = setup();
+    const agent = w.as("Casey", "mcp", "Claude");
+    const held = agent.createExpense({ ...base, ynabTransactionId: "y1" });
+    const draft = agent.createExpense({ ...base, sourceChat: "first" });
+    const edited = agent.editDraft(draft.id, { sourceChat: "second", ynabTransactionId: "y2" });
+    expect(edited).toMatchObject({ sourceChat: "second", ynabTransactionId: "y2" });
+    expect(refusal(() => agent.editDraft(draft.id, { ynabTransactionId: "y1" })).code).toBe("duplicate_ynab_transaction");
+    expect(agent.editDraft(draft.id, { ynabTransactionId: "y1", duplicateReason: "two charges" })).toMatchObject({ ynabTransactionId: "y1", duplicateReason: "two charges" });
+    expect(agent.editDraft(draft.id, { sourceChat: null, ynabTransactionId: null })).toMatchObject({ sourceChat: null, ynabTransactionId: null, duplicateReason: null });
+    expect(held.ynabTransactionId).toBe("y1");
+  });
+
+  it.each(SOURCE_FIELDS)("refuses %s from the UI on a Draft as invalid_input", (field, value) => {
+    const { w, base } = setup();
+    const draft = w.as("Casey", "mcp", "Claude").createExpense(base);
+    expect(refusal(() => w.avery.editDraft(draft.id, { [field]: value })).code).toBe("invalid_input");
+  });
+});

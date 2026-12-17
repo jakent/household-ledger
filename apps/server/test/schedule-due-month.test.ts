@@ -45,6 +45,17 @@ describe("a month is held once (issue #17)", () => {
     expect(refusal(() => w.avery.linkSchedule(other.id, s.id, "2026-02-20")).code).toBe("schedule_due_taken");
   });
 
+  it("a holder on a Due date after the 15th still holds its month against an earlier Due date", () => {
+    const { w, s, manual } = setup();
+    w.avery.editSchedule(s.id, { dayOfMonth: 20 });
+    manual("2026-02-20");
+    w.avery.editSchedule(s.id, { dayOfMonth: 10 });
+    const other = w.avery.createExpense({ date: "2026-02-10", amountCents: 300, payerPartyId: w.riverside, categoryId: s.categoryId });
+    const err = refusal(() => w.avery.linkSchedule(other.id, s.id, "2026-02-10"));
+    expect(err.code).toBe("schedule_due_taken");
+    expect(w.avery.getEntry(other.id).dueDate).toBeNull();
+  });
+
   it("still lets an Expense be re-linked to its own Due date and other months link freely", () => {
     const { w, s, manual } = setup();
     const feb = manual("2026-02-10");

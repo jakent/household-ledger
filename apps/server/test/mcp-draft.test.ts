@@ -138,6 +138,33 @@ describe("edit_draft is atomic", () => {
   });
 });
 
+describe("edit_draft changes a Draft's Source", () => {
+  const entryOf = (w: McpWorld, id: string) => w.asAvery.call("get_entry", { entry_id: id });
+
+  it("sets source_chat and ynab_transaction_id, and null clears them", async () => {
+    const w = await mcpWorld();
+    const id = await draftOf(w);
+    const res = await w.asAvery.call("edit_draft", { entry_id: id, source_chat: "Another chat", ynab_transaction_id: "ynab-5" });
+    expect(res.error).toBeUndefined();
+    expect(await entryOf(w, id)).toMatchObject({ source_chat: "Another chat", ynab_transaction_id: "ynab-5" });
+    await w.asAvery.call("edit_draft", { entry_id: id, source_chat: null, ynab_transaction_id: null });
+    expect(await entryOf(w, id)).toMatchObject({ source_chat: null, ynab_transaction_id: null });
+  });
+
+  it("refuses a YNAB transaction another Entry holds, unless duplicate_reason says it is intended", async () => {
+    const w = await mcpWorld();
+    const held = await draftOf(w, { ynab_transaction_id: "ynab-7" });
+    const id = await draftOf(w);
+    const refused = await w.asAvery.call("edit_draft", { entry_id: id, ynab_transaction_id: "ynab-7" });
+    expect(refused.error.code).toBe("duplicate_ynab_transaction");
+    expect(refused.error.details.entry.id).toBe(held);
+    expect((await entryOf(w, id)).ynab_transaction_id).toBeNull();
+    const forced = await w.asAvery.call("edit_draft", { entry_id: id, ynab_transaction_id: "ynab-7", duplicate_reason: "Two real bills the same day" });
+    expect(forced.error).toBeUndefined();
+    expect(await entryOf(w, id)).toMatchObject({ ynab_transaction_id: "ynab-7", duplicate_reason: "Two real bills the same day" });
+  });
+});
+
 describe("the Balance from the caller's side", () => {
   it("tells the other Party's agent what they owe, in the Draft's previews and the combined Balance", async () => {
     const w = await mcpWorld();
