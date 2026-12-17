@@ -6,7 +6,7 @@
 import type { z } from "zod";
 import type {
   CategoryPatch, DisplayPreferences, EntryDetail, EntryPatch, EntryView, FlagView, HouseholdWithCategories, LedgerBalance,
-  MeView, NeedsALook, NewCategory, NewEntry, NoteView, SearchResult, CategoryView,
+  MeView, NeedsALook, NewCategory, NewEntry, NewSchedule, NoteView, SchedulePatch, ScheduleDetail, ScheduleView, SearchResult, CategoryView,
 } from "@hl/shared";
 
 export class ApiError extends Error {
@@ -85,6 +85,19 @@ export const api = {
     discard: (id: string) => request<EntryView>("POST", `/api/entries/${id}/discard`),
     remove: (id: string) => request<EntryView>("DELETE", `/api/entries/${id}`),
     restore: (id: string, duplicateReason?: string) => request<EntryView>("POST", `/api/entries/${id}/restore`, duplicateReason === undefined ? undefined : { duplicateReason }),
+    linkSchedule: (id: string, scheduleId: string, dueDate?: string) => request<EntryView>("PUT", `/api/entries/${id}/schedule`, { scheduleId, ...(dueDate ? { dueDate } : {}) }),
+    unlinkSchedule: (id: string) => request<EntryView>("DELETE", `/api/entries/${id}/schedule`),
+  },
+  schedules: {
+    list: () => request<ScheduleView[]>("GET", "/api/schedules"),
+    get: (id: string) => request<ScheduleDetail>("GET", `/api/schedules/${id}`),
+    create: (body: Input<typeof NewSchedule>) => request<ScheduleView>("POST", "/api/schedules", body),
+    update: (id: string, body: Input<typeof SchedulePatch>) => request<ScheduleView>("PATCH", `/api/schedules/${id}`, body),
+    pause: (id: string) => request<ScheduleView>("POST", `/api/schedules/${id}/pause`),
+    resume: (id: string) => request<ScheduleView>("POST", `/api/schedules/${id}/resume`),
+    skip: (id: string, dueDate: string) => request<ScheduleView>("POST", `/api/schedules/${id}/skip`, { dueDate }),
+    unskip: (id: string, dueDate: string) => request<ScheduleView>("POST", `/api/schedules/${id}/unskip`, { dueDate }),
+    remove: (id: string) => request<ScheduleView>("DELETE", `/api/schedules/${id}`),
   },
   notes: {
     add: (entryId: string, body: string) => request<NoteView>("POST", `/api/entries/${entryId}/notes`, { body }),

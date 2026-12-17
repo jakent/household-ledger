@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import { AVERY, BLAKE, CASEY, FakeLedger, HILLTOP, RIVERSIDE, entry, flag, note } from "./fakeApi";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AVERY, BLAKE, CASEY, FakeLedger, HILLTOP, RIVERSIDE, entry, flag, note, schedule } from "./fakeApi";
 import { renderApp } from "./render";
 
 function open(e = entry({ id: "e1", description: "Groceries", amountCents: 8437 }), tweak?: (l: FakeLedger) => void) {
@@ -32,10 +32,11 @@ describe("Entry detail", () => {
     expect(screen.queryByText("Entered by hand")).toBeNull();
   });
 
-  it("shows the Schedule an Entry is linked to, read-only", async () => {
-    open(entry({ id: "e1", scheduleId: "s1", dueDate: "2026-12-01" }));
+  it("shows the Schedule an Entry is linked to, as a link", async () => {
+    open(entry({ id: "e1", scheduleId: "s1", dueDate: "2026-12-01" }), (l) => (l.schedules = [schedule({ id: "s1", description: "Internet" })]));
     await screen.findByRole("heading", { name: "Groceries" });
-    expect(screen.getByText(/Posted for the Schedule due Dec 1/)).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Internet" })).toHaveAttribute("href", "/schedules/s1");
+    expect(screen.getByText(/due Dec 1/)).toBeInTheDocument();
   });
 
   it("shows a Settlement as from one Party to another", async () => {
@@ -351,5 +352,44 @@ describe("Entry detail: refusals are shown, never thrown", () => {
     await user.click(await screen.findByRole("button", { name: "Delete" }));
     await user.click(screen.getByRole("button", { name: "Yes, delete" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The server said no.");
+  });
+});
+
+describe("Entry detail: Schedule link", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-14T15:00:00Z") }));
+  afterEach(() => vi.useRealTimers());
+  const internet = () => schedule({ id: "s1", description: "Internet", firstDueDate: "2026-09-10", next: { dueDate: "2027-01-10", amountCents: 8000 } });
+
+  it("unlinks an Expense from its Schedule", async () => {
+    const { user, ledger } = open(entry({ id: "e1", scheduleId: "s1", dueDate: "2026-12-10" }), (l) => (l.schedules = [internet()]));
+    await user.click(await screen.findByRole("button", { name: "Unlink from Schedule" }));
+    expect(ledger.called("DELETE", "/api/entries/e1/schedule")).toHaveLength(1);
+    expect(await screen.findByRole("button", { name: "Link to Schedule" })).toBeInTheDocument();
+  });
+
+  it("links an Expense to a Schedule at one of its Due dates", async () => {
+    const { user, ledger } = open(undefined, (l) => (l.schedules = [internet()]));
+    await user.selectOptions(await screen.findByLabelText("Schedule"), "Internet");
+    await user.selectOptions(screen.getByLabelText("Due date"), "2026-12-10");
+    await user.click(screen.getByRole("button", { name: "Link to Schedule" }));
+    await waitFor(() => expect(ledger.called("PUT", "/api/entries/e1/schedule")[0]?.body).toEqual({ scheduleId: "s1", dueDate: "2026-12-10" }));
+    expect(await screen.findByRole("link", { name: "Internet" })).toBeInTheDocument();
+  });
+
+  it("shows why a link was refused", async () => {
+    const { user } = open(undefined, (l) => {
+      l.schedules = [internet()];
+      l.overrides.push((c) => (c.method === "PUT" ? l.error(409, "schedule_due_taken", "That month already has an Expense.") : undefined));
+    });
+    await user.selectOptions(await screen.findByLabelText("Schedule"), "Internet");
+    await user.click(screen.getByRole("button", { name: "Link to Schedule" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("That month already has an Expense.");
+  });
+
+  it("offers no Schedule link for a Settlement", async () => {
+    open(entry({ id: "e1", kind: "settlement", payeePartyId: HILLTOP, shares: [], categoryId: null }), (l) => (l.schedules = [internet()]));
+    await screen.findByRole("heading", { name: "Groceries" });
+    await screen.findByRole("button", { name: "Flag" });
+    expect(screen.queryByLabelText("Schedule")).toBeNull();
   });
 });

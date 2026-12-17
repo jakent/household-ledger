@@ -5,7 +5,7 @@
  * search results are whatever the test sets.
  */
 import type { AgentToken, Device, PendingInvite, Passkey, RecoveryLink } from "../src/api/client";
-import type { CategoryView, DisplayPreferences, EntryDetail, EntryView, FlagView, HouseholdWithCategories, LedgerBalance, MeView, NoteView } from "@hl/shared";
+import type { CategoryView, DisplayPreferences, EntryDetail, EntryView, FlagView, HouseholdWithCategories, LedgerBalance, MeView, NoteView, ScheduleDetail } from "@hl/shared";
 import { vi } from "vitest";
 
 export const RIVERSIDE = "party-riverside";
@@ -29,6 +29,16 @@ export function entry(over: Partial<EntryView> & { id: string }): EntryView {
   };
 }
 
+/** A monthly Schedule on the 10th paid by Riverside, Hilltop owing half, next due Jan 10. */
+export function schedule(over: Partial<ScheduleDetail> & { id: string }): ScheduleDetail {
+  return {
+    description: "Internet", amountCents: 8000, payerPartyId: RIVERSIDE, categoryId: GROCERIES, dayOfMonth: 10, firstDueDate: "2026-01-10", postFrom: "2026-01-10",
+    end: { kind: "none" }, pausedAt: null, skips: [], shares: { [HILLTOP]: half }, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", deletedAt: null,
+    paidSoFarCents: 0, ended: false, next: { dueDate: "2027-01-10", amountCents: over.amountCents ?? 8000 }, remaining: { kind: "none" }, projectedLastDate: null, blockedReason: null,
+    expenses: [], history: [], ...over,
+  };
+}
+
 export function flag(over: Partial<FlagView> & { entryId: string }): FlagView {
   return { id: `flag-${over.entryId}`, raisedByPersonId: CASEY, raisedAt: "2026-12-11T09:00:00Z", noteId: `note-flag-${over.entryId}`, resolvedByPersonId: null, resolvedAt: null, resolutionNoteId: null, ...over };
 }
@@ -47,6 +57,7 @@ export class FakeLedger {
     { id: CLEANING, name: "Cleaning", archivedAt: null, shares: { [HILLTOP]: { rule: "amount", amountCents: 4000 }, [RIVERSIDE]: half } },
   ];
   entries: EntryView[] = [];
+  schedules: ScheduleDetail[] = [];
   details: Record<string, Partial<EntryDetail>> = {};
   balance: LedgerBalance = { pairs: [], draftCount: 0, openFlagCount: 0 };
   preferences: DisplayPreferences = { textSize: 0, bold: false, highContrast: false };
@@ -177,11 +188,35 @@ export class FakeLedger {
     if (p === "/api/entries" && m === "POST") {
       const b = call.body as Record<string, unknown>;
       const id = `new-${this.entries.length + 1}`;
-      const created = entry({ id, kind: b.kind as "expense" | "settlement", date: b.date as string, amountCents: b.amountCents as number, description: (b.description as string) ?? "", payerPartyId: b.payerPartyId as string, payeePartyId: (b.payeePartyId as string) ?? null, categoryId: (b.categoryId as string) ?? null, settlementMethod: (b.method as never) ?? null, shares: [] });
+      const created = entry({ id, kind: b.kind as "expense" | "settlement", date: b.date as string, amountCents: b.amountCents as number, description: (b.description as string) ?? "", payerPartyId: b.payerPartyId as string, payeePartyId: (b.payeePartyId as string) ?? null, categoryId: (b.categoryId as string) ?? null, scheduleId: (b.scheduleId as string) ?? null, dueDate: (b.dueDate as string) ?? null, settlementMethod: (b.method as never) ?? null, shares: [] });
       this.entries.push(created);
       return this.json(created, 201);
     }
+    if (p === "/api/schedules" && m === "GET") return this.json(this.schedules.filter((x) => !x.deletedAt));
+    if (p === "/api/schedules" && m === "POST") {
+      const b = call.body as Partial<ScheduleDetail> & { firstDueDate: string };
+      const created = schedule({ id: `sched-${this.schedules.length + 1}`, ...b, end: b.end ?? { kind: "none" }, shares: b.shares ?? { [HILLTOP]: half }, next: { dueDate: b.firstDueDate, amountCents: b.amountCents! } });
+      this.schedules.push(created);
+      return this.json(created, 201);
+    }
     let r: RegExpExecArray | null;
+    if ((r = route(/^\/api\/schedules\/([^/]+)(?:\/(pause|resume|skip|unskip))?$/))) {
+      const sched = this.schedules.find((x) => x.id === r![1]);
+      if (!sched) return this.error(404, "not_found");
+      const action = r[2];
+      if (m === "GET") return this.json(sched);
+      if (m === "DELETE") sched.deletedAt = "2026-12-12T00:00:00Z";
+      else if (m === "PATCH") Object.assign(sched, call.body);
+      else if (action === "pause") sched.pausedAt = "2026-12-12T00:00:00Z";
+      else if (action === "resume") sched.pausedAt = null;
+      else if (action === "skip") sched.skips = [...sched.skips, (call.body as { dueDate: string }).dueDate];
+      else if (action === "unskip") sched.skips = sched.skips.filter((d) => d !== (call.body as { dueDate: string }).dueDate);
+      return this.json(sched);
+    }
+    if ((r = route(/^\/api\/entries\/([^/]+)\/schedule$/))) {
+      if (m === "PUT") return this.json(this.replace(r[1]!, { scheduleId: (call.body as { scheduleId: string }).scheduleId, dueDate: (call.body as { dueDate?: string }).dueDate ?? null }));
+      if (m === "DELETE") return this.json(this.replace(r[1]!, { scheduleId: null, dueDate: null }));
+    }
     if ((r = route(/^\/api\/entries\/([^/]+)$/))) {
       const id = r[1]!;
       const e = this.entries.find((x) => x.id === id);

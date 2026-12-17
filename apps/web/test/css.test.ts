@@ -59,3 +59,11 @@ describe("touch targets and zoom", () => {
     expect(css).toMatch(/^html \{[^}]*font: 100% system-ui[^}]*font: -apple-system-body;/m);
   });
 });
+
+describe("long titles", () => {
+  it("an Entry or Schedule title keeps its words whole beside the amount: it asks for room first, and the amount wraps below", () => {
+    expect(declared(".title-row > .grow", "flex")).toBe("1 1 calc(12 * var(--rem))");
+    expect(declared(".title-row > .grow", "overflow-wrap")).toBe("break-word");
+    expect(declared(".entry-title", "overflow-wrap")).toBe("break-word");
+  });
+});

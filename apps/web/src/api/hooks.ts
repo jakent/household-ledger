@@ -9,6 +9,8 @@ export const useBalance = () => useQuery({ queryKey: ["balance"], queryFn: api.b
 export const useNeedsALook = () => useQuery({ queryKey: ["needs-a-look"], queryFn: api.balance.needsALook });
 export const useEntry = (id: string) => useQuery({ queryKey: ["entry", id], queryFn: () => api.entries.get(id) });
 export const useEntries = (q: EntrySearch, enabled = true) => useQuery({ queryKey: ["entries", "list", q], queryFn: () => api.entries.list(q), enabled });
+export const useSchedules = () => useQuery({ queryKey: ["schedules", "list"], queryFn: api.schedules.list });
+export const useSchedule = (id: string) => useQuery({ queryKey: ["schedules", id], queryFn: () => api.schedules.get(id) });
 export const useCategories = (includeArchived = false) => useQuery({ queryKey: ["categories", includeArchived], queryFn: () => api.categories.list(includeArchived) });
 
 /** Entries newest first, a page at a time (the cursor is the server's). */

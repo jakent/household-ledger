@@ -21,6 +21,9 @@ export interface ExpenseValues {
   /** The Person changed the Shares themselves (a new Entry otherwise takes its Category's). */
   sharesOverridden: boolean;
   note: string;
+  /** Adding only: the Schedule this Expense belongs to, and the Due date it stands for. */
+  scheduleId?: string | null;
+  dueDate?: string | null;
 }
 
 export interface SettlementValues {
@@ -41,6 +44,7 @@ export function newExpenseBody(v: ExpenseValues): NewEntryBody {
     ...(v.paidByPersonId ? { paidByPersonId: v.paidByPersonId } : {}),
     ...(v.categoryId ? { categoryId: v.categoryId } : {}),
     ...(v.sharesOverridden || !v.categoryId ? { shares: v.shares } : {}),
+    ...(v.scheduleId ? { scheduleId: v.scheduleId, ...(v.dueDate ? { dueDate: v.dueDate } : {}) } : {}),
   };
 }
 

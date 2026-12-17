@@ -8,6 +8,8 @@ import { Home } from "./routes/Home";
 import { isFilterKey } from "./lib/activity-filters";
 import { Settings } from "./routes/Settings";
 import { Schedules } from "./routes/Schedules";
+import { EditSchedule, NewSchedule } from "./routes/ScheduleForms";
+import { ScheduleDetailPage } from "./routes/ScheduleDetail";
 import { SignedOut } from "./routes/SignedOut";
 import { useMe, isUnauthenticated } from "./api/hooks";
 
@@ -44,6 +46,9 @@ const tree = root.addChildren([
   entryRoute("/entries/$entryId", EntryDetail),
   entryRoute("/entries/$entryId/edit", EditEntry),
   route("/schedules", Schedules),
+  route("/schedules/new", NewSchedule),
+  entryRoute("/schedules/$scheduleId", ScheduleDetailPage),
+  entryRoute("/schedules/$scheduleId/edit", EditSchedule),
   route("/settings", Settings),
 ]);
 
