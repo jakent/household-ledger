@@ -13,6 +13,7 @@ const Env = z.object({
   /** Directory of the built web app. Absent in dev (Vite serves it). */
   WEB_DIST: z.string().min(1).optional(),
   MIGRATIONS_DIR: z.string().min(1).optional(),
+  NODE_ENV: z.string().optional(),
 });
 
 export interface Config {
@@ -34,6 +35,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (parsed.success) {
     const { hostname } = new URL(parsed.data.ORIGIN);
     const rp = parsed.data.RP_ID;
+    // In production nothing is guessed: the relying party and the setup token are named outright.
+    if (parsed.data.NODE_ENV === "production") {
+      if (!rp) problems.push("RP_ID: required in production");
+      if (!parsed.data.SETUP_TOKEN) problems.push("SETUP_TOKEN: required in production");
+    }
     if (rp && hostname !== rp && !hostname.endsWith(`.${rp}`)) problems.push("RP_ID: must be ORIGIN's hostname or a parent domain of it");
   }
   if (!parsed.success || problems.length) throw new Error(`Invalid configuration:\n  ${problems.join("\n  ")}`);

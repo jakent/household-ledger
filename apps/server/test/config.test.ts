@@ -42,4 +42,13 @@ describe("loadConfig", () => {
     expect(attempt).toThrow(/SETUP_TOKEN/);
     expect(attempt).not.toThrow(/not a url|short/);
   });
+
+  it("in production requires ORIGIN, RP_ID and SETUP_TOKEN, naming the missing ones", () => {
+    const prod = { ...base, NODE_ENV: "production" };
+    const attempt = () => loadConfig(prod);
+    expect(attempt).toThrow(/RP_ID/);
+    expect(attempt).toThrow(/SETUP_TOKEN/);
+    expect(() => loadConfig({ DATABASE_PATH: "/data/ledger.db", NODE_ENV: "production", RP_ID: "x.test", SETUP_TOKEN: "a-long-enough-setup-token" })).toThrow(/ORIGIN/);
+    expect(loadConfig({ ...prod, RP_ID: "ledger.example.test", SETUP_TOKEN: "a-long-enough-setup-token" }).rpId).toBe("ledger.example.test");
+  });
 });
