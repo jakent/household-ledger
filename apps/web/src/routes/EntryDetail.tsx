@@ -79,7 +79,7 @@ export function EntryDetail() {
       {!flagging && !discarded && (
         <ActionBar>
           {deleted ? (
-            <button className="btn" type="button" onClick={() => void act.restore().then(() => setConfirmingDelete(false))}>Restore</button>
+            <button className="btn" type="button" onClick={() => void act.restore()}>Restore</button>
           ) : (
             !draft && (
               <>

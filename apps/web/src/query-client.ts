@@ -19,6 +19,12 @@ export function makeQueryClient() {
   return qc;
 }
 
+/** Sign-out: forget every read and every write, so the next Person starts with nothing of theirs. */
+export function endSession(qc: QueryClient) {
+  qc.getMutationCache().clear();
+  return qc.resetQueries();
+}
+
 /** Forget everything read or written for the Person on this device: nothing of theirs may show to the next. */
 export function forgetSession(qc: QueryClient) {
   qc.getMutationCache().clear();
