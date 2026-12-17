@@ -1,0 +1,27 @@
+# Continuous replication of the deployment's SQLite file to a private B2 bucket
+# (S3-compatible API). Values come from the deployment's env file; the key pair
+# goes in LITESTREAM_ACCESS_KEY_ID / LITESTREAM_SECRET_ACCESS_KEY.
+#
+# Encryption: SSE-B2 (turn on default encryption for the bucket). Litestream
+# 0.5 cannot encrypt before upload: age support was removed (litestream#790).
+# It can send an SSE-C key (sse-customer-key), which B2 supports, but losing
+# that key loses every backup, so it is not enabled. See docs/spec/server.md.
+#
+# API calls: B2's free daily allowance is 2,500 list ("Class C") calls, and the
+# account cap stops lists, and so restores, once it is spent. Litestream 0.5
+# lists the bucket twice per L0 retention check, every 15s by default: about
+# 11,500 a day. Checking hourly keeps it near 50. Uploads (each write, ~1s) and
+# compaction (cached, no lists when idle) are unaffected, so the recovery point
+# stays about a second; L0 files just linger up to an hour longer in B2.
+l0-retention: 1h
+l0-retention-check-interval: 1h
+
+dbs:
+  - path: ${DATABASE_PATH}
+    replica:
+      type: s3
+      bucket: ${LITESTREAM_BUCKET}
+      path: ${LITESTREAM_PATH}
+      endpoint: ${LITESTREAM_ENDPOINT}
+      region: ${LITESTREAM_REGION}
+      force-path-style: true

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Restores the latest Litestream replica into a scratch file and checks it:
+# integrity, migrations, a Household and a Person, that the Balance derives, and
+# row counts against the live database. Exits non-zero on failure. Runs inside
+# the container:
+#
+#   docker compose exec -T household-ledger restore-test
+set -eu
+
+: "${DATABASE_PATH:?DATABASE_PATH is not set}"
+: "${LITESTREAM_BUCKET:?LITESTREAM_BUCKET is not set: there is no replica to test}"
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+echo "restore-test: restoring latest replica of $DATABASE_PATH"
+litestream restore -config /etc/litestream.yml -integrity-check quick -o "$scratch/restored.db" "$DATABASE_PATH"
+
+if [ -f "$DATABASE_PATH" ]; then
+  node /app/dist/restore-check.js "$scratch/restored.db" "$DATABASE_PATH"
+else
+  node /app/dist/restore-check.js "$scratch/restored.db"
+fi

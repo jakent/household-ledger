@@ -1,0 +1,50 @@
+#!/bin/sh
+# Smoke-tests a built image: no Litestream bucket, a throwaway volume, dummy config.
+# Starts it, waits for /healthz, checks the web app is served, runs the operator CLI
+# inside it, then stops it with SIGTERM and checks it exits promptly and cleanly.
+#
+#   scripts/smoke-test household-ledger:ci
+set -eu
+
+image=${1:?usage: smoke-test <image>}
+name=hl-smoke-$$
+volume=$name-data
+port=${SMOKE_PORT:-18080}
+deadline=10 # seconds the server has to exit after SIGTERM (its own stop deadline is 10 s)
+
+cleanup() {
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker volume rm "$volume" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+docker volume create "$volume" >/dev/null
+docker run -d --name "$name" -p "$port:8080" -v "$volume:/data" \
+  -e ORIGIN=https://ledger.example.test -e RP_ID=ledger.example.test \
+  -e SETUP_TOKEN=smoke-test-setup-token-0123456789 \
+  "$image" >/dev/null
+
+echo "smoke: waiting for /healthz"
+for i in $(seq 1 30); do
+  if curl -fsS "http://localhost:$port/healthz" >/dev/null 2>&1; then break; fi
+  [ "$i" = 30 ] && { echo "smoke: FAIL: /healthz never answered"; docker logs "$name"; exit 1; }
+  sleep 1
+done
+echo "smoke: healthy"
+
+curl -fsS "http://localhost:$port/" | grep -qi "<html" || { echo "smoke: FAIL: the web app is not served at /"; exit 1; }
+echo "smoke: web app served"
+
+docker logs "$name" 2>&1 | grep -q "WITHOUT backups" || { echo "smoke: FAIL: expected the no-backups warning"; exit 1; }
+
+out=$(docker exec "$name" node dist/operator.js create-household --name "Smoke Household" --time-zone America/New_York --party Riverside --party Hilltop)
+echo "$out"
+echo "smoke: operator create-household ran"
+
+start=$(date +%s)
+docker stop -t "$deadline" "$name" >/dev/null
+code=$(docker inspect -f '{{.State.ExitCode}}' "$name")
+elapsed=$(( $(date +%s) - start ))
+[ "$code" = 0 ] || { echo "smoke: FAIL: exit code $code after SIGTERM (137 means it was killed)"; docker logs "$name"; exit 1; }
+[ "$elapsed" -lt "$deadline" ] || { echo "smoke: FAIL: took ${elapsed}s to stop"; exit 1; }
+echo "smoke: stopped cleanly with exit 0 in ${elapsed}s"
