@@ -166,7 +166,7 @@ describe("a bodiless request", () => {
 describe("Content-Type on JSON bodies", () => {
   const entry = (t: { riverside: string }, categoryId: string) => ({ kind: "expense", date: "2026-12-01", amountCents: 100, payerPartyId: t.riverside, categoryId });
 
-  it.each([["text/plain"], ["application/x-www-form-urlencoded"], ["multipart/form-data; boundary=x"], [null]])("a body sent as %s is 415", async (type) => {
+  it.each([["text/plain"], ["text/plain; x=application/json"], ["application/jsonp"], ["application/x-www-form-urlencoded"], ["multipart/form-data; boundary=x"], [null]])("a body sent as %s is 415", async (type) => {
     const { t, avery, groceries } = await ledgerWorld();
     const headers: Record<string, string> = type ? { "content-type": type } : {};
     const res = await avery.fetch("/api/entries", { method: "POST", raw: JSON.stringify(entry(t, groceries.id)), headers: { ...headers, ...(type ? {} : { "content-type": "" }) } });

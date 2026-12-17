@@ -145,3 +145,20 @@ export const BalanceQuery = z.strictObject({
   /** Ids of Drafts to count as confirmed, comma separated: a preview, nothing is written. */
   assumeConfirmed: text.transform((v) => v.split(",").filter(Boolean)).pipe(z.array(id).max(MAX_PAGE)).optional(),
 });
+
+// Account and sign-in (docs/spec/auth.md)
+const personName = z.string().trim().min(1).max(60);
+/** A passkey's or an agent token's name. */
+export const NameBody = z.strictObject({ name: personName });
+export const NewInvite = z.strictObject({ partyId: id, displayName: personName });
+export const NewRecoveryLink = z.strictObject({ personId: id });
+/** The authenticator's reply is the WebAuthn library's to check: only its id is required here, the rest passes through. */
+const authenticatorResponse = z.looseObject({ id: z.string() });
+export const RegisterOptions = z.discriminatedUnion("intent", [
+  z.strictObject({ intent: z.literal("setup"), setupToken: z.string().default(""), partyId: id, displayName: personName }),
+  z.strictObject({ intent: z.literal("invite"), token: z.string() }),
+  z.strictObject({ intent: z.literal("recovery"), token: z.string() }),
+  z.strictObject({ intent: z.literal("addPasskey") }),
+]);
+export const RegisterVerify = z.strictObject({ name: personName, response: authenticatorResponse });
+export const LoginVerify = z.strictObject({ response: authenticatorResponse });

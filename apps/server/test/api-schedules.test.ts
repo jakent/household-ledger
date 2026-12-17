@@ -51,6 +51,7 @@ describe("POST /api/schedules", () => {
     ["a description of spaces", { description: "   " }, "description"],
     ["a description over 200 characters", { description: "x".repeat(201) }, "description"],
     ["an amount that is not an integer", { amountCents: 1.5 }, "amountCents"],
+    ["a total that is not an integer", { end: { kind: "total", totalCents: 100.5 } }, "end.totalCents"],
   ])("names the field at fault for %s", async (_n, over, field) => {
     const w = await ledgerWorld();
     const res = await w.avery.post("/api/schedules", rent(w, over));
