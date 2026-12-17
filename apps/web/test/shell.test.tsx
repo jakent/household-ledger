@@ -4,12 +4,12 @@ import { FakeLedger } from "./fakeApi";
 import { renderApp } from "./render";
 
 describe("the app shell", () => {
-  it("shows the five tabs, Schedules as a placeholder for now", async () => {
+  it("shows the five tabs, and Schedules opens its list", async () => {
     const { user } = renderApp("/");
     const nav = await screen.findByRole("navigation", { name: "Tabs" });
     for (const name of ["Home", "Activity", "Schedules", "Add", "Settings"]) expect(within(nav).getByRole("link", { name: new RegExp(name) })).toBeInTheDocument();
     await user.click(within(nav).getByRole("link", { name: /Schedules/ }));
-    expect(await screen.findByText(/coming soon/i)).toBeInTheDocument();
+    expect(await screen.findByText("No Schedules yet.")).toBeInTheDocument();
   });
 
   it("badges Home with the Drafts and open Flags to look at", async () => {

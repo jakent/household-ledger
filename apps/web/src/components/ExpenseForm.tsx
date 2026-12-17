@@ -1,8 +1,9 @@
-import { MAX_DESCRIPTION, MAX_NOTE, parseDollars, formatCents, type CategoryView, type EntryView, type HouseholdWithCategories, type ShareRule } from "@hl/shared";
+import { MAX_DESCRIPTION, MAX_NOTE, parseDollars, formatCents, type CategoryView, type EntryView, type HouseholdWithCategories, type ScheduleView, type ShareRule } from "@hl/shared";
 import { useMemo, useState } from "react";
 import type { ExpenseValues } from "../lib/entry-values";
 import { emptyField, fieldFromRule, previewShares, ruleFromField, type ShareField } from "../lib/share-fields";
-import { money } from "../lib/format";
+import { fullDate, money } from "../lib/format";
+import { dueDateOptions } from "../lib/schedules";
 import { ShareEditor } from "./ShareEditor";
 
 interface Props {
@@ -12,6 +13,8 @@ interface Props {
   today: string;
   /** Editing: the Entry to start from. */
   entry?: EntryView;
+  /** Adding: the Schedules an Expense may be linked to. */
+  schedules?: ScheduleView[];
   submitLabel: string;
   error?: string | undefined;
   onSubmit: (values: ExpenseValues) => Promise<unknown>;
@@ -20,7 +23,7 @@ interface Props {
 const MESSAGES = { too_much: "Shares add up to more than the amount.", invalid: "A Share can’t be more than the whole." } as const;
 
 /** The Expense form: all state is the Person's typing; Shares are previewed with the shared resolver. */
-export function ExpenseForm({ household, categories, me, today, entry, submitLabel, error, onSubmit }: Props) {
+export function ExpenseForm({ household, categories, me, today, entry, schedules = [], submitLabel, error, onSubmit }: Props) {
   const partyIds = household.parties.map((p) => p.id);
   const categoryById = (id: string) => categories.find((c) => c.id === id);
   const defaultsFor = (categoryId: string, payer: string) => {
@@ -40,6 +43,8 @@ export function ExpenseForm({ household, categories, me, today, entry, submitLab
     const own = Object.fromEntries((entry?.shares ?? []).filter((s) => s.rule !== "remainder").map((s) => [s.partyId, fieldFromRule(s.rule as ShareRule)]));
     return { ...defaultsFor(entry?.categoryId ?? "", entry?.payerPartyId ?? me.partyId), ...own };
   });
+  const [scheduleId, setScheduleId] = useState("");
+  const [dueDate, setDueDate] = useState("");
   const [busy, setBusy] = useState(false);
 
   const payerParty = household.parties.find((p) => p.id === payer)!;
@@ -65,6 +70,14 @@ export function ExpenseForm({ household, categories, me, today, entry, submitLab
     setOverridden(true);
   };
 
+  const linked = schedules.find((x) => x.id === scheduleId);
+  const dueOptions = linked ? dueDateOptions(linked, today) : [];
+  const chooseSchedule = (id: string) => {
+    setScheduleId(id);
+    const next = schedules.find((x) => x.id === id)?.next?.dueDate;
+    setDueDate(next && dueDateOptions(schedules.find((x) => x.id === id)!, today).includes(next) ? next : "");
+  };
+
   const ready = amountCents !== null && preview.ok;
   const message = preview.ok || preview.reason === "incomplete" ? null : MESSAGES[preview.reason];
 
@@ -72,7 +85,7 @@ export function ExpenseForm({ household, categories, me, today, entry, submitLab
     if (!ready || amountCents === null) return;
     const shares = Object.fromEntries(others.map((p) => [p.id, ruleFromField(fields[p.id] ?? emptyField)!]));
     setBusy(true);
-    await onSubmit({ date, amountCents, description: description.trim(), payerPartyId: payer, paidByPersonId: person || null, categoryId: categoryId || null, shares, sharesOverridden: overridden, note: note.trim() }).finally(() => setBusy(false));
+    await onSubmit({ date, amountCents, description: description.trim(), payerPartyId: payer, paidByPersonId: person || null, categoryId: categoryId || null, shares, sharesOverridden: overridden, note: note.trim(), scheduleId: linked ? linked.id : null, dueDate: linked && dueDate ? dueDate : null }).finally(() => setBusy(false));
   };
 
   return (
@@ -103,6 +116,24 @@ export function ExpenseForm({ household, categories, me, today, entry, submitLab
           ? others.map((p) => <span key={p.id} className="block"><b>{p.name} will owe {money(preview.owed[p.id] ?? 0)}</b></span>)
           : message ?? <span className="mute">Enter an amount and a Share to see the split.</span>}
       </p>
+      {!entry && schedules.length > 0 && (
+        <>
+          <label className="field">Schedule
+            <select value={scheduleId} onChange={(e) => chooseSchedule(e.target.value)}>
+              <option value="">Not part of a Schedule</option>
+              {schedules.map((x) => <option key={x.id} value={x.id}>{x.description}</option>)}
+            </select>
+          </label>
+          {linked && (
+            <label className="field">Due date
+              <select value={dueDate} onChange={(e) => setDueDate(e.target.value)}>
+                <option value="">No particular Due date</option>
+                {dueOptions.map((d) => <option key={d} value={d}>{fullDate(d)}</option>)}
+              </select>
+            </label>
+          )}
+        </>
+      )}
       {!entry && <label className="field">Note (optional)<textarea rows={2} maxLength={MAX_NOTE} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything worth remembering" /></label>}
       {error && <p role="alert" className="error">{error}</p>}
       <button className="btn block" type="submit" disabled={!ready || busy}>{submitLabel}</button>

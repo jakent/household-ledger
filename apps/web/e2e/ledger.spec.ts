@@ -203,7 +203,58 @@ test("a Settlement is pre-filled with the Balance and brings it to square", asyn
   await expect(casey.getByText("All square")).toBeVisible();
 });
 
-test("at the largest text size nothing is cut off on Home, Activity, Entry detail, Add or Settings, and the tab bar stays one row", async () => {
+test("a Schedule is created and shows on Schedules and in Coming up", async () => {
+  await tab(avery, "Schedules").click();
+  await expect(avery.getByText("No Schedules yet.")).toBeVisible();
+  await avery.getByRole("link", { name: "New Schedule" }).click();
+  await avery.getByLabel("Description").fill("Internet");
+  await avery.getByLabel("Amount").fill("80");
+  await avery.getByLabel("Category").selectOption({ label: "Groceries" });
+  await avery.getByLabel("Day of the month").fill("10");
+  await expect(avery.getByText("Hilltop will owe $40.00 each time")).toBeVisible();
+  await avery.getByRole("button", { name: "Create Schedule" }).click();
+  await expect(avery.getByRole("heading", { name: "Internet" })).toBeVisible();
+  await expect(avery.getByText("Hilltop owes Riverside $40.00")).toBeVisible();
+
+  await tab(avery, "Schedules").click();
+  const card = avery.getByRole("link", { name: /Internet/ });
+  await expect(card.getByText(/^Next: /)).toBeVisible();
+  await tab(avery, "Home").click();
+  await expect(avery.getByRole("region", { name: "Coming up" }).getByText("Internet")).toBeVisible();
+});
+
+test("a Schedule is paused and resumed, and its next Due date skipped and restored", async () => {
+  await tab(avery, "Schedules").click();
+  await avery.getByRole("link", { name: /Internet/ }).click();
+  await avery.getByRole("button", { name: "Pause" }).click();
+  await expect(avery.getByText("Paused", { exact: true })).toBeVisible();
+  await avery.getByRole("button", { name: "Resume" }).click();
+  await expect(avery.getByRole("button", { name: "Pause" })).toBeVisible();
+
+  const next = (await avery.getByText(/^Next: /).textContent())!;
+  await avery.getByRole("button", { name: /^Skip / }).click();
+  await expect(avery.getByRole("region", { name: "Due dates" }).getByText("Skipped")).toBeVisible();
+  await expect(avery.getByText(/^Next: /)).not.toHaveText(next);
+  await avery.getByRole("button", { name: /^Unskip / }).click();
+  await expect(avery.getByText(/^Next: /)).toHaveText(next);
+});
+
+test("an Expense is linked to the Schedule at a Due date", async () => {
+  await tab(avery, "Add").click();
+  await avery.getByLabel("Description").fill("Internet bill");
+  await avery.getByLabel("Amount").fill("80");
+  await avery.getByLabel("Category").selectOption({ label: "Groceries" });
+  await avery.getByLabel("Schedule").selectOption({ label: "Internet" });
+  await expect(avery.getByLabel("Due date")).not.toHaveValue("");
+  await avery.getByRole("button", { name: "Add Expense" }).click();
+  await expect(avery.getByRole("heading", { name: "Internet bill" })).toBeVisible();
+  await expect(avery.getByRole("link", { name: "Internet", exact: true })).toBeVisible();
+
+  await avery.getByRole("link", { name: "Internet", exact: true }).click();
+  await expect(avery.getByRole("region", { name: "Expenses" }).getByRole("link", { name: /Internet bill/ })).toBeVisible();
+});
+
+test("at the largest text size nothing is cut off on Home, Activity, Entry detail, Schedules, Add or Settings, and the tab bar stays one row", async () => {
   seedDraft("Late receipt", 1000); // so the Home badge has a count to sit beside
   await avery.reload();
   await tab(avery, "Settings").click();
@@ -234,6 +285,13 @@ test("at the largest text size nothing is cut off on Home, Activity, Entry detai
 
   await avery.getByText("Weekly shop").first().click();
   await expect(avery.getByRole("heading", { name: "Weekly shop" })).toBeVisible();
+  await expectNothingCut(avery);
+
+  await tab(avery, "Schedules").click();
+  await expect(avery.getByRole("link", { name: /Internet/ })).toBeVisible();
+  await expectNothingCut(avery);
+  await avery.getByRole("link", { name: /Internet/ }).click();
+  await expect(avery.getByRole("heading", { name: "Internet" })).toBeVisible();
   await expectNothingCut(avery);
 
   await tab(avery, "Add").click();

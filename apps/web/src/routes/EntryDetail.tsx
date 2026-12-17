@@ -2,16 +2,18 @@ import { Link, getRouteApi, useLocation } from "@tanstack/react-router";
 import { MAX_NOTE } from "@hl/shared";
 import { useState } from "react";
 import { ApiError } from "../api/client";
-import { useEntry, useHousehold, useMe } from "../api/hooks";
+import { useEntry, useHousehold, useMe, useSchedules } from "../api/hooks";
 import { useEntryActions } from "../api/writes";
 import { ActionBar } from "../components/ActionBar";
 import { BackLink } from "../components/BackLink";
 import { EntryFacts } from "../components/EntryFacts";
 import { FlagPanel } from "../components/FlagPanel";
 import { HistoryList } from "../components/HistoryList";
+import { SchedulePanel } from "../components/SchedulePanel";
 import { NotesThread } from "../components/NotesThread";
 import { makeLabels } from "../lib/labels";
 import { money, shortDate } from "../lib/format";
+import { todayIn } from "../lib/today";
 
 const route = getRouteApi("/entries/$entryId");
 
@@ -22,6 +24,7 @@ export function EntryDetail() {
   const labels = makeLabels(useHousehold().data);
   const q = useEntry(entryId);
   const act = useEntryActions(entryId);
+  const schedules = useSchedules().data ?? [];
   // A first Note the Add form could not save: shown here with its refusal, ready to send again.
   const failedNote = useLocation({ select: (l) => l.state.failedNote });
 
@@ -56,7 +59,8 @@ export function EntryDetail() {
       )}
       {discarded && <p className="card"><b>Discarded.</b> It was never in the Balance.</p>}
       {deleted && !draft && <p className="card"><b>Deleted.</b> It is not in the Balance.</p>}
-      <EntryFacts entry={e} labels={labels} />
+      <EntryFacts entry={e} labels={labels} scheduleName={schedules.find((x) => x.id === e.scheduleId)?.description} />
+      {!deleted && <SchedulePanel entry={e} schedules={schedules.filter((x) => !x.ended)} today={todayIn(me.household.timeZone)} onLink={act.linkSchedule} onUnlink={act.unlinkSchedule} />}
       <NotesThread notes={e.notes} labels={labels} mePersonId={me.person.id} readOnly={deleted} initialDraft={failedNote?.body ?? ""} onAdd={act.addNote} onEdit={act.editNote} onDelete={act.deleteNote} />
       <HistoryList history={e.history} labels={labels} entryAgent={e.sourceAgent} />
       {flagging && (

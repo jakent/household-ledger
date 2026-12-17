@@ -62,7 +62,7 @@ A rule is `{rule: "fraction", numerator, denominator}` or `{rule: "amount", amou
 | `POST /api/entries/:id/flag/resolve` | `{note?}` | Flag | 403 `cannot_resolve_own_flag`, 404, 409 `entry_deleted` |
 
 ## Schedules
-Written by a Person in the UI only ([schedules.md § Who](schedules.md#who)); the routes are the UI's, so there is no agent path. The view is a `ScheduleView` (the stored Schedule, `end`, `skips`, `shares`, and the derived `paidSoFarCents`, `ended`, `next`, `remaining`, `projectedLastDate`, `blockedReason`, and the linked live Expenses as `expenses`). A Household's other Schedules, Categories, Parties and Share payers are 404, as everywhere.
+Written by a Person in the UI only ([schedules.md § Who](schedules.md#who)); the routes are the UI's, so there is no agent path. The view is a `ScheduleView` (the stored Schedule, `end`, `skips`, `shares`, and the derived `paidSoFarCents`, `ended`, `next`, `upcoming` (the first 6 postings as `{dueDate, amountCents}`, `next` being the first; empty while paused or Ended), `remaining`, `projectedLastDate`, `blockedReason`, and the linked live Expenses as `expenses`). A Household's other Schedules, Categories, Parties and Share payers are 404, as everywhere.
 
 | Route | Body | Result | Errors |
 |---|---|---|---|

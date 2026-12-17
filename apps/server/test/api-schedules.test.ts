@@ -91,6 +91,17 @@ describe("GET /api/schedules/:id", () => {
     expect(detail.history).toEqual([expect.objectContaining({ action: "create", channel: "ui" })]);
   });
 
+  it("lists the upcoming postings, leaving out a month a Draft holds", async () => {
+    const w = await ledgerWorld();
+    const s = await (await w.avery.post("/api/schedules", rent(w, { firstDueDate: "2026-12-10", dayOfMonth: 10 }))).json();
+    await w.expense(w.avery, { scheduleId: s.id, dueDate: "2026-12-10", amountCents: 100000 });
+    const detail = await (await w.avery.get(`/api/schedules/${s.id}`)).json();
+    expect(detail.upcoming).toHaveLength(6);
+    expect(detail.upcoming[0]).toEqual({ dueDate: "2027-01-10", amountCents: 100000 });
+    expect(detail.upcoming[0]).toEqual(detail.next);
+    expect(detail.upcoming.map((p: { dueDate: string }) => p.dueDate)).not.toContain("2026-12-10");
+  });
+
   it("is 404 for an unknown id and for a deleted Schedule", async () => {
     const w = await ledgerWorld();
     expect((await w.avery.get("/api/schedules/nope")).status).toBe(404);

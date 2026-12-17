@@ -1,5 +1,5 @@
 import { getRouteApi } from "@tanstack/react-router";
-import { useBalance, useCategories, useHousehold, useMe } from "../api/hooks";
+import { useBalance, useCategories, useHousehold, useMe, useSchedules } from "../api/hooks";
 import { useCreateExpense, useCreateSettlement } from "../api/writes";
 import { ExpenseForm } from "../components/ExpenseForm";
 import { PageHeading } from "../components/PageHeading";
@@ -16,6 +16,7 @@ export function Add() {
   const household = useHousehold().data;
   const categories = useCategories().data;
   const balance = useBalance().data;
+  const schedules = useSchedules().data;
   const expense = useCreateExpense();
   const settlement = useCreateSettlement();
 
@@ -35,7 +36,7 @@ export function Add() {
       </div>
       {kind === "expense" ? (
         <ExpenseForm
-          household={household} categories={categories} me={{ personId: me.person.id, partyId: me.person.partyId }} today={today} submitLabel="Add Expense" error={expense.error}
+          household={household} categories={categories} me={{ personId: me.person.id, partyId: me.person.partyId }} today={today} schedules={(schedules ?? []).filter((s) => !s.ended)} submitLabel="Add Expense" error={expense.error}
           onSubmit={async (v) => {
             const created = await expense.create(v);
             // The Expense exists even if its first Note was refused: open it there, with the Note ready to send again.

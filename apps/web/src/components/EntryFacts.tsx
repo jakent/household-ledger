@@ -1,4 +1,5 @@
 import type { EntryView } from "@hl/shared";
+import { Link } from "@tanstack/react-router";
 import { entryTitle, type Labels } from "../lib/labels";
 import { PageHeading } from "./PageHeading";
 import { money, shortDate } from "../lib/format";
@@ -6,7 +7,7 @@ import { money, shortDate } from "../lib/format";
 const METHODS: Record<string, string> = { venmo: "Venmo", zelle: "Zelle", cash: "Cash", other: "Other" };
 
 /** The facts of one Entry: who paid, the Category, the Shares, the Schedule and where it came from. */
-export function EntryFacts({ entry: e, labels }: { entry: EntryView; labels: Labels }) {
+export function EntryFacts({ entry: e, labels, scheduleName }: { entry: EntryView; labels: Labels; scheduleName?: string | undefined }) {
   const payer = labels.party(e.payerPartyId);
   const category = labels.category(e.categoryId);
   return (
@@ -35,7 +36,7 @@ export function EntryFacts({ entry: e, labels }: { entry: EntryView; labels: Lab
             ))}
           </>
         )}
-        {e.scheduleId && <div><dt>Schedule</dt><dd>{e.dueDate ? `Posted for the Schedule due ${shortDate(e.dueDate)}` : "Linked to a Schedule"}</dd></div>}
+        {e.scheduleId && <div><dt>Schedule</dt><dd><Link to="/schedules/$scheduleId" params={{ scheduleId: e.scheduleId }}>{scheduleName ?? "Schedule"}</Link>{e.dueDate && <span className="rule"> due {shortDate(e.dueDate)}</span>}</dd></div>}
       </dl>
       <h2 className="section-h">Source</h2>
       {e.sourceAgent || e.sourceChat || e.ynabTransactionId ? (

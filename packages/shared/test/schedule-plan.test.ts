@@ -176,3 +176,39 @@ describe("a total too far ahead to list", () => {
     expect(d.projectedLastDate).toBe("2026-03-10");
   });
 });
+
+describe("describeSchedule upcoming", () => {
+  const list = (s: ScheduleFacts, entries: LinkedEntry[] = [], today = "2026-12-16") => describeSchedule(s, entries, today).upcoming;
+  it("lists the first 6 postings, the same source as next", () => {
+    const d = describeSchedule(monthly, [], "2026-01-05");
+    expect(d.upcoming).toHaveLength(6);
+    expect(d.upcoming[0]).toEqual(d.next);
+    expect(dates(d.upcoming)).toEqual(["2026-01-10", "2026-02-10", "2026-03-10", "2026-04-10", "2026-05-10", "2026-06-10"]);
+  });
+  it("leaves out a month the clock has posted", () => {
+    expect(dates(list({ ...monthly, postedMonths: ["2026-02"] }, [], "2026-01-05")).slice(0, 3)).toEqual(["2026-01-10", "2026-03-10", "2026-04-10"]);
+  });
+  it("leaves out a month a Draft holds, whatever its day", () => {
+    const draft: LinkedEntry = { dueDate: "2026-12-20", status: "draft", amountCents: 300 };
+    const s = { ...monthly, postFrom: "2026-12-10" };
+    expect(dates(list(s, [draft])).slice(0, 2)).toEqual(["2027-01-10", "2027-02-10"]);
+  });
+  it("after a day change following a posting, never offers the posted month again", () => {
+    const s = { ...monthly, dayOfMonth: 20, postFrom: "2026-12-20", postedMonths: ["2026-12"] };
+    expect(dates(list(s)).slice(0, 2)).toEqual(["2027-01-20", "2027-02-20"]);
+  });
+  it("shortens a total's last amount", () => {
+    const s = { ...monthly, end: { kind: "total", totalCents: 700 } } as const;
+    expect(list(s, [], "2026-01-05")).toEqual([
+      { dueDate: "2026-01-10", amountCents: 300 }, { dueDate: "2026-02-10", amountCents: 300 }, { dueDate: "2026-03-10", amountCents: 100 },
+    ]);
+  });
+  it("with a date end, lists missed months still to post and stops at the end", () => {
+    const s = { ...monthly, end: { kind: "date", date: "2026-03-20" } } as const;
+    expect(dates(list(s, [], "2026-03-25"))).toEqual(["2026-01-10", "2026-02-10", "2026-03-10"]);
+  });
+  it("is empty while paused, Ended or at a count already reached", () => {
+    expect(list({ ...monthly, paused: true })).toEqual([]);
+    expect(list({ ...monthly, end: { kind: "count", count: 1 } }, [posted("2026-01-10")])).toEqual([]);
+  });
+});

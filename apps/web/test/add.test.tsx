@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AVERY, CLEANING, FakeLedger, GROCERIES, HILLTOP, RIVERSIDE, entry } from "./fakeApi";
+import { AVERY, CLEANING, FakeLedger, GROCERIES, HILLTOP, RIVERSIDE, entry, schedule } from "./fakeApi";
 import { renderApp } from "./render";
 
 beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-14T15:00:00Z") }));
@@ -277,5 +277,51 @@ describe("Edit a Settlement", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Nope.");
     expect(history.location.pathname).toBe("/entries/s1/edit");
+  });
+});
+
+describe("Add an Expense linked to a Schedule", () => {
+  const withSchedule = () => {
+    const ledger = new FakeLedger();
+    ledger.schedules = [schedule({ id: "s1", description: "Internet", firstDueDate: "2026-09-10", next: { dueDate: "2027-01-10", amountCents: 8000 } })];
+    return ledger;
+  };
+
+  it("offers no Schedule choice when there are none", async () => {
+    renderApp("/add");
+    await screen.findByLabelText("Amount");
+    expect(screen.queryByLabelText("Schedule")).toBeNull();
+  });
+
+  it("limits the Due date to the Schedule's own Due dates, starting at its next one", async () => {
+    const { user } = renderApp("/add", withSchedule());
+    await user.selectOptions(await screen.findByLabelText("Schedule"), "Internet");
+    const due = screen.getByLabelText("Due date");
+    expect(due).toHaveValue("2027-01-10");
+    const options = within(due).getAllByRole("option").map((o) => (o as HTMLOptionElement).value);
+    expect(options).toEqual(["", "2026-09-10", "2026-10-10", "2026-11-10", "2026-12-10", "2027-01-10", "2027-02-10", "2027-03-10"]);
+  });
+
+  it("sends the link and the Due date with the Expense", async () => {
+    const ledger = withSchedule();
+    const { user } = renderApp("/add", ledger);
+    await fill(user, "Amount", "80");
+    await user.selectOptions(await screen.findByLabelText("Category"), GROCERIES);
+    await user.selectOptions(screen.getByLabelText("Schedule"), "Internet");
+    await user.selectOptions(screen.getByLabelText("Due date"), "2026-12-10");
+    await user.click(screen.getByRole("button", { name: "Add Expense" }));
+    await waitFor(() => expect(ledger.called("POST", "/api/entries")).toHaveLength(1));
+    expect(ledger.called("POST", "/api/entries")[0]!.body).toMatchObject({ scheduleId: "s1", dueDate: "2026-12-10" });
+  });
+
+  it("sends neither when no Schedule is chosen", async () => {
+    const ledger = withSchedule();
+    const { user } = renderApp("/add", ledger);
+    await fill(user, "Amount", "80");
+    await user.selectOptions(await screen.findByLabelText("Category"), GROCERIES);
+    await user.click(screen.getByRole("button", { name: "Add Expense" }));
+    await waitFor(() => expect(ledger.called("POST", "/api/entries")).toHaveLength(1));
+    expect(ledger.called("POST", "/api/entries")[0]!.body).not.toHaveProperty("scheduleId");
+    expect(ledger.called("POST", "/api/entries")[0]!.body).not.toHaveProperty("dueDate");
   });
 });
