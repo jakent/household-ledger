@@ -21,7 +21,8 @@ test("screenshots", async ({ browser, baseURL }) => {
   await page.getByLabel("Your name").fill("Avery");
   await page.getByLabel("Party").selectOption({ label: "Riverside" });
   await page.getByRole("button", { name: "Register" }).click();
-  await page.getByText("All square").waitFor();
+  // "All square" shows only once the Balance has loaded and is empty.
+  await page.getByRole("region", { name: "Balance" }).getByText("All square").waitFor();
 
   const origin = { origin: baseURL! };
   const parties = (await (await page.request.get("/api/account/household")).json()).parties as { id: string }[];
