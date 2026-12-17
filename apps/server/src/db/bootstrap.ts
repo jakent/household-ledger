@@ -1,4 +1,5 @@
 import { ulid } from "ulid";
+import { LedgerError } from "../errors";
 import type { Db } from "./client";
 import * as t from "./schema";
 
@@ -39,4 +40,11 @@ export function createHousehold(db: Db, input: NewHousehold): CreatedHousehold {
 /** Whether any Household exists: `create-household` makes the real one, once. */
 export function householdExists(db: Db): boolean {
   return !!db.select({ id: t.household.id }).from(t.household).limit(1).get();
+}
+
+/** The id of the one Household an operator command acts on; refuses if there is none or more than one. */
+export function soleHouseholdId(db: Db): string {
+  const rows = db.select({ id: t.household.id }).from(t.household).limit(2).all();
+  if (rows.length !== 1) throw new LedgerError("invalid_input", rows.length ? "More than one Household exists." : "No Household exists yet; run create-household first.");
+  return rows[0]!.id;
 }
