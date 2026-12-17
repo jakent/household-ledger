@@ -1,10 +1,10 @@
 name: Release
 
 on:
-  # By hand only until go-live (gh workflow run Release). After go-live, add
-  #   push:
-  #     branches: [main]
-  # so every merge to main deploys, as training-companion does.
+  # Every merge to main deploys, as training-companion does; by hand with
+  # gh workflow run Release.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 env:

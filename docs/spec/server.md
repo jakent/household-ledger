@@ -25,7 +25,7 @@ One Docker container on the DigitalOcean droplet managed by `droplet-infra` (ser
 
 **Image** (`Dockerfile`, as training-companion's): a build stage builds the web app and bundles the server (`apps/server/build.mjs`, esbuild, third-party packages external) into `dist/index.js` (server), `dist/operator.js` (operator CLI) and `dist/restore-check.js`, then `pnpm deploy --prod` makes the production `node_modules`. The runtime is `node:22-bookworm-slim` with Litestream pinned (`LITESTREAM_VERSION`), running as the non-root `node` user, `VOLUME /data`, healthcheck on `/healthz`. The entrypoint runs the server under Litestream.
 
-**Release** (`.github/workflows/release.yml`): runs CI, builds and pushes `ghcr.io/jakent/household-ledger` tagged `latest` and the commit sha, then dispatches `deploy` to `jakent/droplet-infra` for service `household-ledger` (secret `INFRA_DISPATCH_TOKEN`). Until go-live it runs only by hand (`workflow_dispatch`); after go-live add the `push: main` trigger.
+**Release** (`.github/workflows/release.yml`): runs CI, builds and pushes `ghcr.io/jakent/household-ledger` tagged `latest` and the commit sha, then dispatches `deploy` to `jakent/droplet-infra` for service `household-ledger` (secret `INFRA_DISPATCH_TOKEN`). It runs on every push to `main` and by hand (`workflow_dispatch`).
 
 **CI image check**: the `docker` job builds the image without pushing and runs `scripts/smoke-test`: start with a throwaway volume and dummy `ORIGIN`/`RP_ID`/`SETUP_TOKEN`, wait for `/healthz`, check `/` serves the web app, run the operator's `create-household` inside the container, then `docker stop` (SIGTERM) and require exit code 0 within 10 s.
 
@@ -62,4 +62,4 @@ Nothing here is done by the build. Steps marked **you** need a person with acces
 8. **Register the first Person (you, on a phone):** open the domain, use the setup token, create the passkey.
 9. **Restore test:** wait a minute for the first replication, then `docker compose exec -T household-ledger restore-test`; it must print `restore test passed`.
 10. **Claude connector (you):** in claude.ai add a custom connector at `https://<the domain>/mcp` with an agent token created in the app ([auth.md](auth.md) § Agent tokens); draft and confirm an Expense from a phone.
-11. Add `push: main` to `release.yml`'s trigger.
+11. Add `push: main` to `release.yml`'s trigger (done).
