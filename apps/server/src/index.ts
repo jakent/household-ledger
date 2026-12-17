@@ -1,25 +1,15 @@
-import { resolve } from "node:path";
-import { serve } from "@hono/node-server";
-import { createApp } from "./app";
 import { loadConfig } from "./config";
-import { openDb } from "./db/client";
+import { startServer } from "./server";
 
 const config = loadConfig();
-const db = openDb(config.databasePath, config.migrationsDir ?? resolve("drizzle"));
-const app = createApp({ config, db });
+const server = await startServer(config);
+console.log(`household-ledger listening on :${server.port} (${config.origin})`);
 
-// SEAM: the Schedule clock starts here (docs/spec/schedules.md), once Schedules are built:
-// it runs in this process, at start and then on an interval, over every Household.
-
-const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
-  console.log(`household-ledger listening on :${info.port} (${config.origin})`);
-});
-
+let shuttingDown = false;
 function shutdown() {
-  server.close(() => {
-    db.$client.close();
-    process.exit(0);
-  });
+  if (shuttingDown) process.exit(1); // a second signal: stop waiting
+  shuttingDown = true;
+  void server.stop().then(() => process.exit(0));
 }
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);

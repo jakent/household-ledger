@@ -24,7 +24,7 @@ export const pairsOut = (household: Household, youPartyId: string, pairs: readon
 export function previewOf(hdb: HouseholdDb, household: Household, youPartyId: string, entryId: string) {
   const entry = hdb.getEntry(entryId);
   const categories = Object.fromEntries(hdb.listCategories({ includeArchived: true }).map((c) => [c.id, { name: c.name, shares: c.shares }]));
-  const schedule = entry.scheduleId ? { description: hdb.getSchedule(entry.scheduleId).description } : null;
+  const schedule = entry.scheduleId ? { description: hdb.scheduleDescription(entry.scheduleId) } : null;
   const nearDuplicates = hdb.findNearDuplicates({ amountCents: entry.amountCents, date: entry.date, exceptEntryId: entry.id });
   const balance = entry.status === "draft" ? { now: hdb.getBalance().pairs, after: hdb.getBalance({ assumeConfirmed: [entry.id] }).pairs } : null;
   const { text, warnings } = renderPreview({ entry, ...namesOf(household), categories, schedule, balance, nearDuplicates });

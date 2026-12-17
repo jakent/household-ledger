@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import { isDate } from "./due-dates";
-import { MAX_AMOUNT_CENTS, MAX_FRACTION_TERM, MAX_PAGE } from "./limits";
+import { MAX_AMOUNT_CENTS, MAX_DESCRIPTION, MAX_END_COUNT, MAX_FRACTION_TERM, MAX_NOTE, MAX_PAGE } from "./limits";
 
 const id = z.string().min(1);
 /** An Entry's amount: positive, within the limit. */
@@ -37,11 +37,13 @@ export const CategoryListQuery = z.strictObject({ includeArchived: z.enum(["true
 
 // Entries
 const text = z.string();
+const description = text.max(MAX_DESCRIPTION);
+const noteText = text.max(MAX_NOTE);
 export const NewExpense = z.strictObject({
   kind: z.literal("expense"),
   date,
   amountCents: cents,
-  description: text.optional(),
+  description: description.optional(),
   payerPartyId: id,
   paidByPersonId: id.optional(),
   categoryId: id.optional(),
@@ -57,7 +59,7 @@ export const NewSettlement = z.strictObject({
   payerPartyId: id,
   payeePartyId: id,
   method: z.enum(SETTLEMENT_METHODS).optional(),
-  description: text.optional(),
+  description: description.optional(),
 });
 export const NewEntry = z.discriminatedUnion("kind", [NewExpense, NewSettlement]);
 
@@ -83,7 +85,7 @@ export const EntrySearchQuery = z.strictObject({
 export const EntryPatch = z.strictObject({
   date: date.optional(),
   amountCents: cents.optional(),
-  description: text.optional(),
+  description: description.optional(),
   payerPartyId: id.optional(),
   paidByPersonId: id.nullable().optional(),
   categoryId: id.nullable().optional(),
@@ -98,10 +100,45 @@ export const ConfirmEntries = z.strictObject({ ids: z.array(id).min(1).max(MAX_P
 export const RestoreEntry = z.strictObject({ duplicateReason: text.optional() });
 export const LinkSchedule = z.strictObject({ scheduleId: id, dueDate: date.optional() });
 
+// Schedules
+export const EndConditionInput = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("none") }),
+  z.strictObject({ kind: z.literal("count"), count: z.number().int().min(1).max(MAX_END_COUNT) }),
+  z.strictObject({ kind: z.literal("date"), date }),
+  z.strictObject({ kind: z.literal("total"), totalCents: cents }),
+]);
+const scheduleDescription = z.string().trim().min(1).max(MAX_DESCRIPTION);
+const dayOfMonth = z.number().int().min(1).max(28);
+export const NewSchedule = z.strictObject({
+  description: scheduleDescription,
+  amountCents: cents,
+  payerPartyId: id,
+  categoryId: id,
+  dayOfMonth,
+  /** On `dayOfMonth`; a date in the past is caught up by the clock. */
+  firstDueDate: date,
+  /** Omit to use the Category's defaults. */
+  shares: SharesBody.optional(),
+  end: EndConditionInput.optional(),
+});
+/** An absent field is left alone. */
+export const SchedulePatch = z.strictObject({
+  description: scheduleDescription.optional(),
+  amountCents: cents.optional(),
+  payerPartyId: id.optional(),
+  categoryId: id.optional(),
+  dayOfMonth: dayOfMonth.optional(),
+  /** Replaces every rule. A payer change needs it. */
+  shares: SharesBody.optional(),
+  /** `{kind: "none"}` removes the end condition. */
+  end: EndConditionInput.optional(),
+});
+export const DueDateBody = z.strictObject({ dueDate: date });
+
 // Notes and Flags
-export const NoteBody = z.strictObject({ body: text });
-export const RaiseFlag = z.strictObject({ note: text });
-export const ResolveFlag = z.strictObject({ note: text.optional() });
+export const NoteBody = z.strictObject({ body: noteText });
+export const RaiseFlag = z.strictObject({ note: noteText });
+export const ResolveFlag = z.strictObject({ note: noteText.optional() });
 
 // Balance
 export const BalanceQuery = z.strictObject({

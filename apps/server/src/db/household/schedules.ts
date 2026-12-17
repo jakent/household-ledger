@@ -1,5 +1,5 @@
 import {
-  describeSchedule, isDate, isDueDate, localToday, nextPostFrom, resolveShares,
+  describeSchedule, isDate, isDueDate, localToday, MAX_AMOUNT_CENTS, MAX_DESCRIPTION, MAX_END_COUNT, nextPostFrom, resolveShares,
   type EndCondition, type LinkedEntry, type ScheduleFacts,
 } from "@hl/shared";
 import { and, asc, eq, isNull } from "drizzle-orm";
@@ -9,9 +9,9 @@ import * as t from "../schema";
 import {
   assertAmount, assertDate, inTransaction, householdPartyIds, requireCategory, requireParty, requireSchedule, requireScheduleRowAnyState, requireUsableCategory, type Ctx, type Tx,
 } from "./context";
-import { recordHistory } from "./history";
+import { historyOf, recordHistory } from "./history";
 import { categoryRules, resolveOrThrow } from "./shares";
-import type { NewSchedule, SchedulePatch, ScheduleSnapshot, ScheduleView, SharesInput } from "./types";
+import type { NewSchedule, SchedulePatch, ScheduleDetail, ScheduleSnapshot, ScheduleView, SharesInput } from "./types";
 import { toSummary } from "./views";
 
 type ScheduleRow = typeof t.schedule.$inferSelect;
@@ -26,6 +26,7 @@ const invalid = (message: string) => new LedgerError("invalid_input", message);
 
 function assertDescription(description: string) {
   if (!description.trim()) throw invalid("A Schedule needs a description.");
+  if (description.trim().length > MAX_DESCRIPTION) throw invalid(`A description is at most ${MAX_DESCRIPTION} characters.`);
 }
 
 function assertDay(dayOfMonth: number) {
@@ -33,8 +34,8 @@ function assertDay(dayOfMonth: number) {
 }
 
 function assertEnd(end: EndCondition) {
-  if (end.kind === "count" && !(Number.isSafeInteger(end.count) && end.count >= 1)) throw invalid("A count end needs at least 1 Expense.");
-  if (end.kind === "total" && !(Number.isSafeInteger(end.totalCents) && end.totalCents > 0)) throw invalid("A total end needs a positive amount in cents.");
+  if (end.kind === "count" && !(Number.isSafeInteger(end.count) && end.count >= 1 && end.count <= MAX_END_COUNT)) throw invalid(`A count end is 1 to ${MAX_END_COUNT} Expenses.`);
+  if (end.kind === "total" && !(Number.isSafeInteger(end.totalCents) && end.totalCents > 0 && end.totalCents <= MAX_AMOUNT_CENTS)) throw invalid(`A total end is 1 to ${MAX_AMOUNT_CENTS} cents.`);
   if (end.kind === "date") assertDate(end.date, "end date");
   if (!["none", "count", "date", "total"].includes(end.kind)) throw invalid("Unknown end condition.");
 }
@@ -169,7 +170,12 @@ export const schedules = {
       return scheduleView(tx, ctx, requireScheduleRow(tx, id));
     }),
 
-  get: (ctx: Ctx, id: string): ScheduleView => inTransaction(ctx, (tx) => scheduleView(tx, ctx, requireSchedule(tx, ctx, id))),
+  get: (ctx: Ctx, id: string): ScheduleDetail =>
+    inTransaction(ctx, (tx) => ({ ...scheduleView(tx, ctx, requireSchedule(tx, ctx, id)), history: historyOf(tx, ctx, "schedule", id) })),
+
+  /** A Schedule's description, deleted or not: an Entry stays linked to a Schedule after it is deleted. */
+  description: (ctx: Ctx, id: string): string =>
+    inTransaction(ctx, (tx) => requireScheduleRowAnyState(tx, ctx, id).description),
 
   list: (ctx: Ctx): ScheduleView[] =>
     inTransaction(ctx, (tx) =>

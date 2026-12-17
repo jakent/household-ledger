@@ -23,7 +23,7 @@ describe("creating a Schedule", () => {
       shares: { [w.hilltop]: { rule: "amount", amountCents: 50000 } },
       paidSoFarCents: 0, ended: false, next: { dueDate: "2026-02-01", amountCents: 120000 }, expenses: [],
     });
-    expect(w.avery.getSchedule(s.id)).toEqual(s);
+    expect(w.avery.getSchedule(s.id)).toEqual({ ...s, history: w.avery.getHistory({ kind: "schedule", id: s.id }) });
     expect(w.avery.listSchedules().map((x) => x.id)).toEqual([s.id]);
   });
 

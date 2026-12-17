@@ -3,7 +3,7 @@ import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import type { ZodRawShape } from "zod";
 import type { HouseholdDb } from "../db/household";
 import { z } from "zod";
-import { MAX_AMOUNT_CENTS, MAX_FRACTION_TERM, MAX_PAGE } from "@hl/shared";
+import { MAX_AMOUNT_CENTS, MAX_DESCRIPTION, MAX_FRACTION_TERM, MAX_NOTE, MAX_PAGE } from "@hl/shared";
 import type { DraftPatch, NewExpense, SearchQuery } from "../db/household";
 import { sharesFromTool, sharesToTool, toSnake, type ShareIn } from "./convert";
 import { pairsOut, previewOf } from "./previews";
@@ -53,10 +53,10 @@ const ShareSchema = z.union([
 const SharesField = z.array(ShareSchema).describe("The Shares of the Parties that do not pay: the Category defaults are used when omitted.");
 const MAX_BATCH = 50;
 /** Free-text caps, so one call cannot fill a Household's ledger with prose. */
-const Description = z.string().max(200);
+const Description = z.string().max(MAX_DESCRIPTION);
 const SourceChat = z.string().max(500);
 const DuplicateReason = z.string().max(500);
-const NoteBody = z.string().min(1).max(2000);
+const NoteBody = z.string().min(1).max(MAX_NOTE);
 const Method = z.enum(["venmo", "zelle", "cash", "other"]);
 
 const ExpenseItem = z.object({
@@ -298,7 +298,7 @@ export function registerTools(server: McpServer, { hdb, household, you }: ToolDe
   defineTool(server, "resolve_flag", {
     title: "Resolve a Flag",
     description: "Resolve the open Flag on an Entry, optionally with a Note. Not by the Person who raised it.",
-    input: { entry_id: Id, note: z.string().max(2000).optional() },
+    input: { entry_id: Id, note: z.string().max(MAX_NOTE).optional() },
     readOnly: false,
   }, (a) => hdb.resolveFlag(a.entry_id, a.note === undefined ? {} : { note: a.note }));
 }
