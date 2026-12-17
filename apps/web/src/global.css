@@ -38,8 +38,8 @@ a { color: var(--us); }
 
 /* tab bar: always one row. Its labels grow with the text size only a little (they have to fit five across), and the badge sits beside its label. */
 .tabs { position: sticky; bottom: 0; display: flex; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); --tab: calc(1rem * min(var(--scale), 1.25)); }
-.tab { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: calc(0.5 * var(--tab)) calc(0.125 * var(--tab)) calc(0.625 * var(--tab)); color: var(--mute); text-decoration: none; font-size: calc(0.75 * var(--tab)); text-align: center; }
-.tab.on { color: var(--us); font-weight: 700; }
+.tab { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: calc(0.5 * var(--tab)) calc(0.125 * var(--tab)) calc(0.625 * var(--tab)); color: var(--mute); text-decoration: none; font-size: calc(0.6875 * var(--tab)); text-align: center; }
+.tab.on { color: var(--us); box-shadow: inset 0 calc(0.125 * var(--tab)) 0 var(--us); } /* not bolder: the widest label ("Schedules") has to fit when active */
 .tab-icon { font-size: calc(1.25 * var(--tab)); line-height: 1.2; }
 .tab-text { display: flex; align-items: center; justify-content: center; gap: calc(0.25 * var(--tab)); max-width: 100%; }
 .tab-label { white-space: nowrap; overflow-wrap: normal; }
