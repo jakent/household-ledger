@@ -191,6 +191,8 @@ export interface ScheduleView extends ScheduleSnapshot {
   ended: boolean;
   /** The next Due date to post and its amount; null when paused or Ended. */
   next: Posting | null;
+  /** The first postings to come, oldest first (`next` is the first): what the clock would post, taken months and skips left out. Empty while paused or Ended. */
+  upcoming: Posting[];
   remaining: Remaining;
   projectedLastDate: string | null;
   /** Why the next posting cannot be written, if it cannot (its Shares no longer resolve for its amount); null when it can. */

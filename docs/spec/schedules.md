@@ -45,4 +45,4 @@ Any Person, in the UI only: create, edit (end condition included; `{ kind: "none
 - History: `create`, `edit`, `pause`, `resume`, `skip`, `delete`, with the whole Schedule (Shares and skips) before and after.
 
 ## Preview
-For each Schedule: next Due date and amount (respecting skips, the total remainder and Ended), paid so far, and the remaining amount, postings or end date, plus for a total the projected date of the last posting.
+For each Schedule: next Due date and amount (respecting skips, the total remainder and Ended), paid so far, and the remaining amount, postings or end date, plus for a total the projected date of the last posting. The server also returns `upcoming`: the first 6 postings (Due date and amount) from the same source as the next one, so a month the clock has posted or a live Expense or Draft holds, skipped dates and the end condition are already left out; it is empty while paused, Ended or deleted. The Schedule's page lists `upcoming` and adds the skipped Due dates from today on, marked Skipped; it does not work out Due dates itself, and a paused Schedule shows no list.

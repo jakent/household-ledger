@@ -3,7 +3,7 @@
  * progress, who owes whom, the next Due dates and the Due dates an Expense may
  * be linked to. Money and dates come from `@hl/shared`; components only print.
  */
-import { dueDatesFrom, firstDueOnOrAfter, formatCents, resolveShares, type ScheduleView } from "@hl/shared";
+import { dueDatesFrom, formatCents, resolveShares, type ScheduleView } from "@hl/shared";
 
 export type ScheduleState = "active" | "paused" | "ended";
 
@@ -38,23 +38,16 @@ export function whoOwes(s: ScheduleView, partyIds: readonly string[], nameOf: (p
 export const comingUp = (all: ScheduleView[], limit: number) =>
   all.filter((s) => s.next).sort((a, b) => a.next!.dueDate.localeCompare(b.next!.dueDate) || a.description.localeCompare(b.description)).slice(0, limit);
 
-export interface DueRow { dueDate: string; skipped: boolean }
+export interface DueRow { dueDate: string; skipped: boolean; amountCents: number | null }
 
-/** The next Due dates (from a missed one still to post, else from today), skipped ones marked, as far as the end condition allows. */
-export function upcomingDueDates(s: ScheduleView, today: string, count: number): DueRow[] {
-  if (s.ended) return [];
-  const from = s.next && s.next.dueDate < today ? s.next.dueDate : firstDueOnOrAfter(s, today < s.postFrom ? s.postFrom : today);
-  const postings = s.remaining.kind === "count" || s.remaining.kind === "total" ? s.remaining.postings : Infinity;
-  const skips = new Set(s.skips);
-  const rows: DueRow[] = [];
-  let used = 0;
-  for (const dueDate of dueDatesFrom(s, from)) {
-    if (rows.length >= count || used >= postings || (s.end.kind === "date" && dueDate > s.end.date)) break;
-    const skipped = skips.has(dueDate);
-    if (!skipped) used += 1;
-    rows.push({ dueDate, skipped });
-  }
-  return rows;
+/** The server's upcoming postings, plus the Due dates skipped from today on (marked), in date order. Nothing while paused. */
+export function dueRows(s: Pick<ScheduleView, "upcoming" | "skips" | "pausedAt">, today: string): DueRow[] {
+  if (s.pausedAt) return [];
+  const rows: DueRow[] = [
+    ...s.upcoming.map((p) => ({ dueDate: p.dueDate, skipped: false, amountCents: p.amountCents })),
+    ...s.skips.filter((d) => d >= today).map((dueDate) => ({ dueDate, skipped: true, amountCents: null })),
+  ];
+  return rows.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 }
 
 const MONTHS_AROUND = 3;

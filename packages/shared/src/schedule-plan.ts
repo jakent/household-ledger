@@ -45,12 +45,15 @@ export interface ScheduleDescription {
   paidSoFarCents: number;
   ended: boolean;
   next: Posting | null;
+  /** The first postings to come (at most `UPCOMING_SHOWN`), the same source as `next`; empty while paused, Ended or deleted. */
+  upcoming: Posting[];
   remaining: Remaining;
   /** For a total: the Due date of the last posting, if it falls within 100 years. */
   projectedLastDate: string | null;
 }
 
 const MAX_LOOKAHEAD = 1200;
+export const UPCOMING_SHOWN = 6;
 
 function confirmedTotals(entries: LinkedEntry[]) {
   const confirmed = entries.filter((e) => e.status === "confirmed");
@@ -103,7 +106,8 @@ export function describeSchedule(s: ScheduleFacts, entries: LinkedEntry[], today
     }
     return out;
   };
-  const first = upcomingList(1)[0] ?? null;
+  const shown = upcomingList(UPCOMING_SHOWN);
+  const first = shown[0] ?? null;
   const reached =
     (s.end.kind === "count" && count >= s.end.count) ||
     (s.end.kind === "total" && paid >= s.end.totalCents) ||
@@ -122,7 +126,7 @@ export function describeSchedule(s: ScheduleFacts, entries: LinkedEntry[], today
     if (within && toGo.length > 0) projectedLastDate = toGo[toGo.length - 1]!.dueDate;
   }
 
-  return { paidSoFarCents: paid, ended: reached, next: s.paused ? null : first, remaining, projectedLastDate };
+  return { paidSoFarCents: paid, ended: reached, next: s.paused ? null : first, upcoming: s.paused ? [] : shown, remaining, projectedLastDate };
 }
 
 /** What changed in a write that may move `post_from`. */

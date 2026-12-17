@@ -10,11 +10,10 @@ import { PageHeading } from "../components/PageHeading";
 import { ScheduleProgress } from "../components/ScheduleCard";
 import { money, shortDate } from "../lib/format";
 import { makeLabels } from "../lib/labels";
-import { scheduleState, upcomingDueDates, whoOwes } from "../lib/schedules";
+import { dueRows, scheduleState, whoOwes } from "../lib/schedules";
 import { todayIn } from "../lib/today";
 
 const route = getRouteApi("/schedules/$scheduleId");
-const DUE_DATES_SHOWN = 4;
 
 export function ScheduleDetailPage() {
   const { scheduleId } = route.useParams();
@@ -31,7 +30,7 @@ export function ScheduleDetailPage() {
   const s = q.data;
   const state = scheduleState(s);
   const today = todayIn(me.household.timeZone);
-  const rows = upcomingDueDates(s, today, DUE_DATES_SHOWN);
+  const rows = dueRows(s, today);
 
   return (
     <div className="pad detail">
@@ -52,11 +51,11 @@ export function ScheduleDetailPage() {
       </dl>
       <section aria-labelledby="due-h">
         <h2 id="due-h" className="section-h">Due dates</h2>
-        {rows.length === 0 ? <p className="pad tight mute">None to come.</p> : (
+        {state === "paused" ? <p className="pad tight mute">Paused: nothing will post until resumed</p> : rows.length === 0 ? <p className="pad tight mute">None to come.</p> : (
           <ul className="thread">
             {rows.map((r) => (
               <li key={r.dueDate} className="note row">
-                <span>{shortDate(r.dueDate)}{r.skipped && <> <span className="pill">Skipped</span></>}</span>
+                <span>{shortDate(r.dueDate)}{r.amountCents !== null && <span className="mute"> · {money(r.amountCents)}</span>}{r.skipped && <> <span className="pill">Skipped</span></>}</span>
                 {r.skipped && <button type="button" className="link touch" aria-label={`Unskip ${shortDate(r.dueDate)}`} onClick={() => void act.unskip(r.dueDate)}>Unskip</button>}
               </li>
             ))}

@@ -35,6 +35,7 @@ export function schedule(over: Partial<ScheduleDetail> & { id: string }): Schedu
     description: "Internet", amountCents: 8000, payerPartyId: RIVERSIDE, categoryId: GROCERIES, dayOfMonth: 10, firstDueDate: "2026-01-10", postFrom: "2026-01-10",
     end: { kind: "none" }, pausedAt: null, skips: [], shares: { [HILLTOP]: half }, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", deletedAt: null,
     paidSoFarCents: 0, ended: false, next: { dueDate: "2027-01-10", amountCents: over.amountCents ?? 8000 }, remaining: { kind: "none" }, projectedLastDate: null, blockedReason: null,
+    upcoming: over.next ? [over.next] : [{ dueDate: "2027-01-10", amountCents: over.amountCents ?? 8000 }],
     expenses: [], history: [], ...over,
   };
 }

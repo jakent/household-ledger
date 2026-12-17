@@ -67,6 +67,7 @@ describe("Schedule detail", () => {
 
   it("shows the facts, the next Due dates, linked Expenses and History", async () => {
     const ledger = detail({
+      upcoming: [{ dueDate: "2027-01-10", amountCents: 8000 }, { dueDate: "2027-02-10", amountCents: 8000 }],
       expenses: [{ id: "e1", kind: "expense", status: "confirmed", date: "2026-12-10", amountCents: 8000, description: "Internet Dec" }],
       history: [{ id: "h1", subjectKind: "schedule", subjectId: "s1", action: "create", actorPersonId: "person-avery", channel: "ui", at: "2026-12-01T10:00:00Z", before: null, after: {}, reason: null }],
     });
@@ -77,6 +78,40 @@ describe("Schedule detail", () => {
     expect(within(dates).getAllByRole("listitem").map((li) => li.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("Jan 10"), expect.stringContaining("Feb 10")]));
     expect(within(screen.getByRole("region", { name: "Expenses" })).getByRole("link", { name: /Internet Dec/ })).toHaveAttribute("href", "/entries/e1");
     expect(within(screen.getByRole("region", { name: "History" })).getByText(/Avery/)).toBeInTheDocument();
+  });
+
+  it("lists the server's upcoming postings with amounts, so a month held elsewhere is absent", async () => {
+    // Dec 20 is held by a Draft: the server's list starts at Jan 20, and the page must not invent Dec 20.
+    const ledger = detail({
+      dayOfMonth: 20, next: { dueDate: "2027-01-20", amountCents: 8000 },
+      upcoming: [{ dueDate: "2027-01-20", amountCents: 8000 }, { dueDate: "2027-02-20", amountCents: 5000 }],
+    });
+    renderApp("/schedules/s1", ledger);
+    const items = within(await screen.findByRole("region", { name: "Due dates" })).getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toContain("Jan 20");
+    expect(items[0]).toContain("$80.00");
+    expect(items[1]).toContain("Feb 20");
+    expect(items[1]).toContain("$50.00");
+    expect(items.join()).not.toContain("Dec 20");
+  });
+
+  it("shows upcoming skips from today on as Skipped rows, in date order, and not past ones", async () => {
+    const ledger = detail({
+      skips: ["2026-11-10", "2027-02-10"],
+      upcoming: [{ dueDate: "2027-01-10", amountCents: 8000 }, { dueDate: "2027-03-10", amountCents: 8000 }],
+    });
+    renderApp("/schedules/s1", ledger);
+    const items = within(await screen.findByRole("region", { name: "Due dates" })).getAllByRole("listitem");
+    expect(items.map((li) => li.textContent)).toEqual([expect.stringContaining("Jan 10"), expect.stringMatching(/Feb 10.*Skipped/), expect.stringContaining("Mar 10")]);
+    expect(within(items[1]!).getByRole("button", { name: "Unskip Feb 10" })).toBeInTheDocument();
+  });
+
+  it("says nothing will post while paused, with no list", async () => {
+    renderApp("/schedules/s1", detail({ pausedAt: "2026-12-01T00:00:00Z", next: null, upcoming: [] }));
+    expect(await screen.findByText("Paused: nothing will post until resumed")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: /due/i })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Due dates" })).queryAllByRole("listitem")).toHaveLength(0);
   });
 
   it("pauses, and then offers Resume", async () => {

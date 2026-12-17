@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comingUp, dueDateOptions, scheduleProgress, scheduleState, upcomingDueDates, whoOwes } from "../../src/lib/schedules";
+import { comingUp, dueDateOptions, scheduleProgress, scheduleState, whoOwes } from "../../src/lib/schedules";
 import { HILLTOP, RIVERSIDE, schedule } from "../fakeApi";
 
 const name = (id: string) => (id === HILLTOP ? "Hilltop" : "Riverside");
@@ -53,32 +53,6 @@ describe("comingUp", () => {
     const paused = schedule({ id: "c", next: null });
     const d = schedule({ id: "d", description: "D", next: { dueDate: "2027-02-10", amountCents: 1 } });
     expect(comingUp([a, paused, d, b], 2).map((s) => s.id)).toEqual(["b", "a"]);
-  });
-});
-
-describe("upcomingDueDates", () => {
-  it("lists the next Due dates, marking skipped ones", () => {
-    const s = schedule({ id: "a", next: { dueDate: "2027-01-10", amountCents: 8000 }, skips: ["2027-02-10"], postFrom: "2027-01-10" });
-    expect(upcomingDueDates(s, "2026-12-16", 3)).toEqual([
-      { dueDate: "2027-01-10", skipped: false },
-      { dueDate: "2027-02-10", skipped: true },
-      { dueDate: "2027-03-10", skipped: false },
-    ]);
-  });
-  it("starts at a missed Due date the clock has still to post", () => {
-    const s = schedule({ id: "a", next: { dueDate: "2026-12-10", amountCents: 8000 }, postFrom: "2026-12-10" });
-    expect(upcomingDueDates(s, "2026-12-16", 2).map((d) => d.dueDate)).toEqual(["2026-12-10", "2027-01-10"]);
-  });
-  it("stops at the postings a count or total has left, skipped dates not using one up", () => {
-    const s = schedule({ id: "a", end: { kind: "count", count: 3 }, remaining: { kind: "count", postings: 2 }, skips: ["2027-02-10"], next: { dueDate: "2027-01-10", amountCents: 8000 }, postFrom: "2027-01-10" });
-    expect(upcomingDueDates(s, "2026-12-16", 6).map((d) => d.dueDate)).toEqual(["2027-01-10", "2027-02-10", "2027-03-10"]);
-  });
-  it("stops at a date end", () => {
-    const s = schedule({ id: "a", end: { kind: "date", date: "2027-02-20" }, remaining: { kind: "date", endDate: "2027-02-20" }, next: { dueDate: "2027-01-10", amountCents: 8000 }, postFrom: "2027-01-10" });
-    expect(upcomingDueDates(s, "2026-12-16", 6).map((d) => d.dueDate)).toEqual(["2027-01-10", "2027-02-10"]);
-  });
-  it("is empty once Ended", () => {
-    expect(upcomingDueDates(schedule({ id: "a", ended: true, next: null }), "2026-12-16", 3)).toEqual([]);
   });
 });
 
