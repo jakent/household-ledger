@@ -88,7 +88,7 @@ describe("operator import-splitwise", () => {
     expect(w.importer.getEntry(groceries!.id).shares).toMatchObject([{ partyId: w.hilltop, owedCents: 4000, rule: { rule: "amount", amountCents: 4000 } }, { partyId: w.riverside, owedCents: 2000 }].sort((a, b) => a.partyId.localeCompare(b.partyId)));
   });
 
-  it("refuses to commit twice, and a dry run after the import is allowed", () => {
+  it("refuses to commit twice", () => {
     const w = world();
     w.run(GOLDEN, "--commit");
     expect(() => w.run(GOLDEN, "--commit")).toThrow(/already/i);
