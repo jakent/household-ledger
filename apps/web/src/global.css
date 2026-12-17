@@ -1,0 +1,139 @@
+/* Mobile-first; desktop is the same column, centred. The root takes the phone's
+   own text size (Dynamic Type on iOS, 16px elsewhere); every length is a multiple
+   of --rem, that size times the Person's scale, so their text size reflows everything.
+   No inline styles and no external fonts: the CSP is default-src 'self'. */
+:root {
+  --ink: #1b1d21; --mute: #5d626b; --line: #dfe2e7; --bg: #f6f7f9; --card: #fff; --chip: #eef0f3;
+  --us: #2f6fdf; --ok: #15803d; --warn: #b45309; --flag: #dc2626; --flag-strong: #b91c1c; --danger: #b91c1c;
+  --scale: 1;
+  --rem: calc(1rem * var(--scale));
+}
+html[data-text-size="1"] { --scale: 1.25; }
+html[data-text-size="2"] { --scale: 1.5; }
+html[data-text-size="3"] { --scale: 2; }
+html[data-contrast="true"] { --mute: #33363c; --line: #8b9099; --us: #1d4fb0; --warn: #8a4106; }
+
+* { box-sizing: border-box; }
+html { font: 100% system-ui, sans-serif; font: -apple-system-body; -webkit-text-size-adjust: 100%; }
+body { margin: 0; font-family: -apple-system, system-ui, "Segoe UI", sans-serif; font-size: calc(0.9375 * var(--rem)); line-height: 1.4; color: var(--ink); background: #d9dce1; overflow-wrap: anywhere; }
+html[data-bold="true"] body { font-weight: 600; }
+html[data-bold="true"] b, html[data-bold="true"] h1, html[data-bold="true"] h2, html[data-bold="true"] h3 { font-weight: 800; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: calc(1.375 * var(--rem)); }
+button, input, select, textarea { font: inherit; color: inherit; max-width: 100%; }
+input, select, textarea { font-size: max(16px, var(--rem)); } /* under 16px, iOS zooms the page on focus */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+h1:focus { outline: none; }
+a { color: var(--us); }
+
+.app { max-width: calc(30 * var(--rem)); min-height: 100dvh; margin: 0 auto; background: var(--bg); display: flex; flex-direction: column; }
+.page { flex: 1; min-width: 0; padding-bottom: calc(1 * var(--rem)); }
+.pad { padding: calc(1 * var(--rem)); }
+.tight { padding-top: calc(0.25 * var(--rem)); padding-bottom: calc(0.25 * var(--rem)); }
+.mute { color: var(--mute); } .small { font-size: calc(0.8125 * var(--rem)); } .grow { flex: 1; min-width: 0; }
+.break { overflow-wrap: anywhere; } .mono { font-family: ui-monospace, monospace; }
+.error { color: var(--danger); font-weight: 600; padding: calc(0.5 * var(--rem)) calc(1 * var(--rem)); }
+.page-h { padding: calc(1 * var(--rem)) calc(1 * var(--rem)) calc(0.25 * var(--rem)); }
+.back { display: inline-block; padding: calc(0.25 * var(--rem)) 0; }
+
+/* tab bar: always one row. Its labels grow with the text size only a little (they have to fit five across), and the badge sits beside its label. */
+.tabs { position: sticky; bottom: 0; display: flex; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); --tab: calc(1rem * min(var(--scale), 1.25)); }
+.tab { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: calc(0.5 * var(--tab)) calc(0.125 * var(--tab)) calc(0.625 * var(--tab)); color: var(--mute); text-decoration: none; font-size: calc(0.75 * var(--tab)); text-align: center; }
+.tab.on { color: var(--us); font-weight: 700; }
+.tab-icon { font-size: calc(1.25 * var(--tab)); line-height: 1.2; }
+.tab-text { display: flex; align-items: center; justify-content: center; gap: calc(0.25 * var(--tab)); max-width: 100%; }
+.tab-label { white-space: nowrap; overflow-wrap: normal; }
+.badge { flex: none; min-width: calc(1.25 * var(--tab)); padding: 0 calc(0.3 * var(--tab)); border-radius: 99px; background: var(--flag-strong); color: #fff; font-size: calc(0.6875 * var(--tab)); font-weight: 700; text-align: center; }
+
+/* Balance header */
+.hero { background: var(--ink); color: #fff; padding: calc(1.5 * var(--rem)) calc(1.25 * var(--rem)) calc(1.25 * var(--rem)); border-radius: 0 0 calc(1.5 * var(--rem)) calc(1.5 * var(--rem)); margin-bottom: calc(0.75 * var(--rem)); }
+.hero-between { font-size: calc(0.8125 * var(--rem)); letter-spacing: 0.02em; opacity: 0.85; margin-bottom: calc(0.375 * var(--rem)); }
+.hero-text { opacity: 0.85; }
+.hero-amount { font-size: calc(2.25 * var(--rem)); font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; }
+.hero-line { margin-bottom: calc(0.5 * var(--rem)); }
+
+/* buttons */
+.btn { display: inline-block; border: 0; border-radius: calc(0.625 * var(--rem)); padding: calc(0.625 * var(--rem)) calc(0.875 * var(--rem)); background: var(--ink); color: #fff; font-weight: 600; text-decoration: none; text-align: center; cursor: pointer; }
+.btn.light { background: #fff; color: var(--ink); margin-top: calc(0.75 * var(--rem)); }
+.btn.ghost { background: var(--chip); color: var(--ink); }
+.btn.flag { background: var(--flag); } .btn.ok { background: var(--ok); } .btn.danger { background: var(--danger); }
+.btn.block { display: block; width: 100%; }
+
+.link { border: 0; background: none; padding: calc(0.25 * var(--rem)) 0; color: var(--us); text-decoration: underline; cursor: pointer; }
+.touch { min-height: 44px; min-width: 44px; padding-inline: calc(0.5 * var(--rem)); }
+.link.danger { color: var(--danger); }
+.actions, .row { display: flex; flex-wrap: wrap; gap: calc(0.5 * var(--rem)); align-items: center; }
+.actions { padding: calc(0.5 * var(--rem)) 0; }
+.actions > .btn { flex: 1 1 auto; }
+
+/* lists */
+.section-h { padding: calc(0.875 * var(--rem)) calc(1 * var(--rem)) calc(0.375 * var(--rem)); font-size: calc(0.75 * var(--rem)); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mute); }
+.sub-h { padding: calc(0.75 * var(--rem)) calc(1 * var(--rem)) calc(0.25 * var(--rem)); font-size: calc(0.9375 * var(--rem)); }
+.list { background: var(--card); }
+.list.plain, .thread { list-style: none; margin: 0; padding: 0; }
+.more { padding: calc(0.75 * var(--rem)) calc(1 * var(--rem)); }
+.entry { display: flex; gap: calc(0.625 * var(--rem)); padding: calc(0.75 * var(--rem)) calc(0.875 * var(--rem)); border-bottom: 1px solid var(--line); background: var(--card); color: inherit; text-decoration: none; }
+.entry-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: calc(0.125 * var(--rem)); }
+.entry-title { font-weight: 600; }
+.entry-meta { color: var(--mute); font-size: calc(0.8125 * var(--rem)); }
+.entry-side { display: flex; flex-direction: column; align-items: flex-end; text-align: right; max-width: 45%; }
+.entry-amount { font-weight: 600; }
+.entry-part { font-size: calc(0.75 * var(--rem)); font-weight: 600; }
+.entry-part.owe { color: #b91c1c; } .entry-part.owed { color: #15803d; }
+.pills { display: flex; flex-wrap: wrap; gap: calc(0.25 * var(--rem)); }
+.pill { display: inline-block; padding: calc(0.0625 * var(--rem)) calc(0.5 * var(--rem)); border-radius: 99px; font-size: calc(0.6875 * var(--rem)); font-weight: 600; background: var(--chip); color: var(--mute); }
+.pill.draft { background: #fef3c7; color: #92400e; } .pill.flag { background: #fee2e2; color: #991b1b; }
+.pill.agent { background: #ede9fe; color: #6d28d9; } .pill.sched { background: #e0f2fe; color: #0369a1; }
+html[data-contrast="true"] .pill { color: #1b1d21; border: 1px solid #1b1d21; }
+
+/* filters and search: chips wrap, never scroll sideways */
+.chips { display: flex; flex-wrap: wrap; gap: calc(0.375 * var(--rem)); padding: 0 calc(0.75 * var(--rem)) calc(0.625 * var(--rem)); }
+.chip { min-height: 44px; border: 1px solid var(--line); background: var(--card); border-radius: 99px; padding: calc(0.375 * var(--rem)) calc(0.75 * var(--rem)); font-size: calc(0.8125 * var(--rem)); cursor: pointer; }
+.chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.search { width: 100%; padding: calc(0.625 * var(--rem)); border: 1px solid var(--line); border-radius: calc(0.625 * var(--rem)); background: #fff; }
+.end { height: 1px; }
+
+/* forms */
+.form { display: flex; flex-direction: column; gap: calc(0.5 * var(--rem)); }
+.field { display: block; font-size: calc(0.75 * var(--rem)); color: var(--mute); }
+.field input, .field select, .field textarea, .share input { display: block; width: 100%; margin-top: calc(0.125 * var(--rem)); padding: calc(0.625 * var(--rem)); border: 1px solid var(--line); border-radius: calc(0.625 * var(--rem)); background: #fff; font-size: calc(1 * var(--rem)); color: var(--ink); }
+.share { border: 0; padding: 0; margin: calc(0.25 * var(--rem)) 0; }
+.share legend { font-size: calc(0.75 * var(--rem)); color: var(--mute); padding: 0; margin-bottom: calc(0.25 * var(--rem)); }
+.share .fraction input { width: calc(5 * var(--rem)); margin: 0; }
+.seg { display: flex; flex-wrap: wrap; background: var(--chip); border-radius: calc(0.625 * var(--rem)); padding: calc(0.1875 * var(--rem)); margin: calc(0.5 * var(--rem)) 0; gap: calc(0.1875 * var(--rem)); }
+.seg button { flex: 1 1 auto; border: 0; background: none; padding: calc(0.5 * var(--rem)); border-radius: calc(0.5 * var(--rem)); font-weight: 600; color: var(--mute); cursor: pointer; }
+.seg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px #0002; }
+.preview { padding: calc(0.25 * var(--rem)) 0; }
+.block { display: block; }
+
+/* cards and detail */
+.card { background: var(--card); border-radius: calc(0.875 * var(--rem)); padding: calc(0.875 * var(--rem)); margin: calc(0.625 * var(--rem)) 0; box-shadow: 0 1px 2px #0001; }
+.draft-card { background: #fffbeb; } .flag-card { background: #fef2f2; }
+.quote { margin: calc(0.25 * var(--rem)) 0 calc(0.5 * var(--rem)); font-style: italic; }
+.title-row { display: flex; flex-wrap: wrap; gap: calc(0.25 * var(--rem)) calc(0.75 * var(--rem)); align-items: baseline; }
+.amount { font-size: calc(1.375 * var(--rem)); font-weight: 700; }
+.facts { margin: calc(0.5 * var(--rem)) 0; background: var(--card); border-radius: calc(0.75 * var(--rem)); }
+.facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: calc(0.25 * var(--rem)) calc(0.75 * var(--rem)); padding: calc(0.5 * var(--rem)) calc(0.875 * var(--rem)); border-bottom: 1px solid var(--line); }
+.facts dt { color: var(--mute); } .facts dd { margin: 0; font-weight: 600; text-align: right; }
+.rule { color: var(--mute); font-weight: 400; font-size: calc(0.8125 * var(--rem)); }
+.note { padding: calc(0.5 * var(--rem)) calc(1 * var(--rem)); border-left: 3px solid var(--line); margin: 0 calc(1 * var(--rem)) calc(0.5 * var(--rem)); background: var(--card); border-radius: 0 calc(0.5 * var(--rem)) calc(0.5 * var(--rem)) 0; }
+.note textarea { width: 100%; display: block; padding: calc(0.5 * var(--rem)); border: 1px solid var(--line); border-radius: calc(0.5 * var(--rem)); }
+.note-body { white-space: pre-wrap; }
+
+/* settings */
+.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: calc(0.5 * var(--rem)) calc(0.75 * var(--rem)); padding: calc(0.875 * var(--rem)) calc(1 * var(--rem)); background: var(--card); border-bottom: 1px solid var(--line); }
+.set-row.stack { flex-direction: column; align-items: flex-start; gap: calc(0.25 * var(--rem)); }
+.radios { display: flex; flex-direction: column; gap: calc(0.25 * var(--rem)); }
+.radio { display: flex; align-items: center; gap: calc(0.5 * var(--rem)); padding: calc(0.375 * var(--rem)) 0; }
+fieldset { border: 0; margin: 0; min-width: 0; }
+.toggle { width: calc(3 * var(--rem)); height: calc(1.75 * var(--rem)); border-radius: 99px; border: 0; background: #c0c4cb; position: relative; flex: none; cursor: pointer; }
+.toggle::after { content: ""; position: absolute; top: calc(0.1875 * var(--rem)); left: calc(0.1875 * var(--rem)); width: calc(1.375 * var(--rem)); height: calc(1.375 * var(--rem)); border-radius: 50%; background: #fff; transition: left 0.15s; }
+.toggle.on { background: var(--ok); } .toggle.on::after { left: calc(1.4375 * var(--rem)); }
+.signed-out { max-width: calc(30 * var(--rem)); margin: 0 auto; background: var(--bg); min-height: 100dvh; }
+.signed-out .btn { margin: calc(0.5 * var(--rem)) 0; }
+
+/* A disabled button reads as disabled by its flat grey, not by fading: its text keeps a 4.5:1 contrast. Last, so it beats the colour variants. */
+.btn:disabled, .btn.ok:disabled, .btn.flag:disabled, .btn.danger:disabled { background: var(--chip); color: #3f444c; box-shadow: inset 0 0 0 1px #8b9099; cursor: not-allowed; }
+
+/* At the two largest sizes the tab bar drops its icons to stay a slim strip. */
+html[data-text-size="2"] .tab-icon, html[data-text-size="3"] .tab-icon { display: none; }

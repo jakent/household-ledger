@@ -9,6 +9,21 @@ async function addVirtualAuthenticator(page: Page) {
   });
 }
 
+test("the page loads with no Content-Security-Policy violation", async ({ page }) => {
+  const violations: string[] = [];
+  await page.addInitScript(() => {
+    (window as unknown as { __csp: string[] }).__csp = [];
+    document.addEventListener("securitypolicyviolation", (e) => (window as unknown as { __csp: string[] }).__csp.push(`${e.violatedDirective}: ${e.blockedURI}`));
+  });
+  page.on("console", (m) => /Content Security Policy|Content-Security-Policy/i.test(m.text()) && violations.push(m.text()));
+  page.on("pageerror", (e) => violations.push(e.message));
+  await page.goto("/");
+  await expect(page.getByText("Not signed in")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  violations.push(...(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)));
+  expect(violations).toEqual([]);
+});
+
 test("the first Person registers with the setup token, signs out and back in, and invites a second Person by a fragment link", async ({ page, browser, baseURL }) => {
   await addVirtualAuthenticator(page);
   await page.goto("/");
@@ -20,17 +35,19 @@ test("the first Person registers with the setup token, signs out and back in, an
   await page.getByLabel("Your name").fill("Avery");
   await page.getByLabel("Party").selectOption({ label: "Riverside" });
   await page.getByRole("button", { name: "Register" }).click();
-  await expect(page.getByText("Signed in as Avery")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Tabs" })).toBeVisible();
+  await expect(page.getByText("All square")).toBeVisible();
 
   await page.reload();
-  await expect(page.getByText("Signed in as Avery")).toBeVisible();
+  await expect(page.getByText("All square")).toBeVisible();
   await expect(page.getByLabel("Setup token")).toHaveCount(0); // setup closes once a Person exists
 
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("link", { name: /Settings/ }).click();
+  await page.getByRole("button", { name: "Sign out of this device" }).click();
   await expect(page.getByText("Not signed in")).toBeVisible();
 
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("Signed in as Avery")).toBeVisible();
+  await expect(page.getByText("All square")).toBeVisible();
 
   // An Invite link carries its token in the fragment, which the page removes.
   const res = await page.request.post("/api/account/invites", { headers: { origin: baseURL! }, data: { partyId: (await (await page.request.get("/api/account/household")).json()).parties[1].id, displayName: "Casey" } });
@@ -38,7 +55,7 @@ test("the first Person registers with the setup token, signs out and back in, an
   const { link } = await res.json();
   expect(link).toMatch(/\/join#token=/);
 
-  const casey = await browser.newContext();
+  const casey = await browser.newContext({ baseURL });
   const phone = await casey.newPage();
   await addVirtualAuthenticator(phone);
   await phone.goto(link);
@@ -46,6 +63,8 @@ test("the first Person registers with the setup token, signs out and back in, an
   expect(phone.url()).not.toContain("token");
   expect(phone.url()).not.toContain("#");
   await phone.getByRole("button", { name: "Join" }).click();
+  await expect(phone.getByRole("navigation", { name: "Tabs" })).toBeVisible();
+  await phone.getByRole("link", { name: /Settings/ }).click();
   await expect(phone.getByText("Signed in as Casey")).toBeVisible();
   await casey.close();
 });
