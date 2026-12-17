@@ -31,6 +31,11 @@ Home (badge: Drafts + open Flags) · Activity · Schedules · Add · Settings.
 - Setup's Party names are requested only when the Person presses Continue. A token or link shown once (agent token, Invite, recovery link) lives in the mutation, is dropped when Done is pressed (`reset`), and is never kept in the cache.
 - Tests: Vitest + Testing Library against a faked `fetch` (`apps/web/test`), Playwright on a phone viewport against the real server (`apps/web/e2e`; Drafts are seeded by `e2e/draft.mts`).
 
+### On the home screen
+- The app installs to a phone's home screen as "Household Ledger" and opens on Home in its own window, with no browser bars: `apps/web/public/manifest.webmanifest`, plus the `apple-touch-icon` and title tags in `index.html` for iPhone. `icon.svg` is the drawing the PNG icons are rendered from (full-bleed, its content in the middle 80%, so Android can mask it).
+- There is no service worker: phones do not need one to install, the app is no use without the server, and nothing of the ledger is stored on the phone. Every launch loads the current release.
+- Checks: `test/install.test.ts` (manifest, names, icon sizes) and Chrome's own installability check in `e2e/auth.spec.ts`.
+
 ### Schedules (M4b)
 - **Schedules tab**: a card per Schedule (`ScheduleCard`, also used by Home): description, amount "a month", who owes whom at the next posting's amount ("Hilltop owes Riverside $40.00"), "Next: Jan 10 · $80.00", and by end condition a progress bar with "$250.00 paid · $750.00 left" (total), "4 postings left" (count) or "Ends Jun 10, 2027" (date); a Paused or Ended pill (Ended wins); `blockedReason` as a plain sentence. "New Schedule" is any Person's.
 - **Detail**: next Due dates (the next 4, from a missed one still to post, skipped ones marked with Unskip, stopping at a count, total or date end), linked Expenses (links to Entry detail), History (edit, pause, resume, skip are named), Pause or Resume, "Skip <next Due date>", Edit, Delete with an inline "Yes, delete". Every write shows its refusal in an alert.
