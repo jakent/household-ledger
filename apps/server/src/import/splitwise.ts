@@ -125,6 +125,7 @@ export function planSplitwiseImport(text: string, mapping: Mapping): ImportPlan 
     const base = { date, sourceImport: JSON.stringify(raw) };
     if (category.toLowerCase() === "payment") {
       if (owing.length !== 1) { fail(`${where}: a Payment is between exactly two Parties.`); continue; }
+      if (cost !== payerNet) { fail(`${where}: the Payment's Cost differs from what the paying Party's columns total.`); continue; }
       entries.push({ ...base, kind: "settlement", amountCents: payerNet, description: describe(plan, line, description, category), payerPartyId: payer, payeePartyId: owing[0]![0] });
       continue;
     }

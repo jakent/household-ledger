@@ -39,11 +39,23 @@ export function importSplitwise(db: Db, o: { csvPath: string; mappingPath: strin
     const { categoryName: _name, ...rest } = e;
     return { ...rest, ...(categoryId ? { categoryId } : {}) };
   });
+  const expectedNets = Object.fromEntries(plan.reconciliation.map((r) => [r.partyId, r.expectedCents]));
+  // The reconciliation shown is the Balance of the rows actually written (rolled back on a dry run), not the plan's.
+  const reconcile = (nets: Record<string, number>) => {
+    for (const r of plan.reconciliation) { r.derivedCents = nets[r.partyId] ?? 0; r.differenceCents = r.derivedCents - r.expectedCents; }
+  };
   try {
-    ledger.importEntries(items, { dryRun: !o.commit });
+    reconcile(ledger.importEntries(items, { dryRun: !o.commit, expectedNets }).nets);
   } catch (e) {
-    if (e instanceof LedgerError) throw new LedgerError(e.code, `${e.message} Nothing written.`, e.details);
-    throw e;
+    if (!(e instanceof LedgerError)) throw e;
+    const nets = e.details.nets as Record<string, number> | undefined;
+    if (nets) {
+      reconcile(nets);
+      plan.errors.push(e.message);
+      plan.ok = false;
+      throw new LedgerError("import_failed", renderReport(plan));
+    }
+    throw new LedgerError(e.code, `${e.message} Nothing written.`, e.details);
   }
   return renderReport(plan, { committed: o.commit });
 }

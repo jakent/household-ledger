@@ -146,6 +146,7 @@ describe("planSplitwiseImport", () => {
     ["a bad amount", csv("2026-01-02,Lunch,,10.0.0,USD,10.00,0.00,-10.00,0.00", "Total balance,,,,USD,0,0,0,0"), /amount/i],
     ["a bad date", csv("02/01/2026,Lunch,,10.00,USD,10.00,0.00,-10.00,0.00", "Total balance,,,,USD,10.00,0.00,-10.00,0.00"), /date/i],
     ["a row that does not sum to zero", csv("2026-01-02,Lunch,,10.00,USD,10.00,0.00,-9.00,0.00", "Total balance,,,,USD,10.00,0.00,-9.00,0.00"), /sum/i],
+    ["a Payment whose Cost differs from the net", csv("2026-02-01,Pay,Payment,31.00,USD,-30.00,0.00,30.00,0.00", "Total balance,,,,USD,-30.00,0.00,30.00,0.00"), /Line 2.*Payment/],
     ["two paying Parties", csv("2026-01-02,Odd,,10.00,USD,10.00,0.00,5.00,-15.00", "Total balance,,,,USD,10.00,0.00,5.00,-15.00"), /paid|Parties/i],
   ])("aborts on %s", (_what, text, why) => {
     const p = plan(text, { people: { ...mapping.people, Drew: "third" } });

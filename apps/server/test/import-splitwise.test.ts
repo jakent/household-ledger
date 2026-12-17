@@ -128,6 +128,27 @@ describe("operator import-splitwise", () => {
   });
 });
 
+describe("reconciling what was written", () => {
+  it("allows an import when manual Entries already exist, and a rerun is refused by import Entries only", () => {
+    const w = world();
+    w.avery.createExpense({ date: "2026-03-01", amountCents: 1000, payerPartyId: w.riverside, shares: { [w.hilltop]: { rule: "amount", amountCents: 500 } } });
+    expect(w.run(GOLDEN, "--commit")).toMatch(/Committed/);
+    expect(w.entries()).toHaveLength(6);
+    expect(() => w.run(GOLDEN, "--commit")).toThrow(/already/i);
+  });
+
+  it("a write that derives a different Balance than the plan rolls everything back, dry run and commit alike", () => {
+    const w = world();
+    const items = [{ kind: "expense" as const, date: "2026-01-02", amountCents: 6000, payerPartyId: w.riverside, shares: { [w.hilltop]: { rule: "amount" as const, amountCents: 4000 } } }];
+    const expectedNets = { [w.riverside]: 4000, [w.hilltop]: -4000 };
+    for (const dryRun of [true, false]) {
+      expect(w.importer.importEntries(items, { dryRun: true, expectedNets }).nets).toEqual(expectedNets);
+      expect(refusal(() => w.importer.importEntries(items, { dryRun, expectedNets: { [w.riverside]: 3999, [w.hilltop]: -3999 } })).code).toBe("import_failed");
+      expect(w.entries()).toEqual([]);
+    }
+  });
+});
+
 describe("operator undo-import", () => {
   it("hard-deletes every import Entry with its Shares and History, and leaves everything else", () => {
     const w = world();

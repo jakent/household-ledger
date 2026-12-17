@@ -83,7 +83,7 @@ export function householdDb(db: Db, householdId: string, actor: Actor, opts: Hou
     scheduleDescription: (id: string) => schedules.description(ctx, id),
     listSchedules: () => schedules.list(ctx),
     /** The Splitwise import (import actor only): everything or nothing, once; `dryRun` writes, checks, then rolls back. */
-    importEntries: (items: ImportItem[], opts?: { dryRun?: boolean }) => imports.importEntries(ctx, items, opts),
+    importEntries: (items: ImportItem[], opts?: { dryRun?: boolean; expectedNets?: Record<string, number> }) => imports.importEntries(ctx, items, opts),
     /** Hard-deletes every imported Entry with its Shares, Notes, Flags and History; refused once a non-import Entry exists. */
     undoImport: () => imports.undoImport(ctx),
   };

@@ -5,7 +5,7 @@ import * as t from "../schema";
 import { householdPartyIds, inTransaction, type Ctx, type Tx } from "./context";
 import { insertExpense, insertSettlement } from "./entries";
 import { getBalance } from "./balance";
-import type { LedgerBalance, NewExpense, NewSettlement } from "./types";
+import type { NewExpense, NewSettlement } from "./types";
 
 /** What the Splitwise import writes: Entries already resolved to ids, each with its raw row as `sourceImport`. */
 export type ImportItem = ({ kind: "expense" } & NewExpense) | ({ kind: "settlement" } & NewSettlement);
@@ -22,13 +22,22 @@ const importedIds = (tx: Tx, ctx: Ctx) =>
  * resulting Balance, then rolls back, so a dry run fails exactly where the commit would.
  */
 export const imports = {
-  importEntries: (ctx: Ctx, items: ImportItem[], opts: { dryRun?: boolean } = {}): { count: number; balance: LedgerBalance } => {
+  importEntries: (ctx: Ctx, items: ImportItem[], opts: { dryRun?: boolean; expectedNets?: Record<string, number> } = {}): { count: number; nets: Record<string, number> } => {
     requireImporter(ctx);
-    let result: { count: number; balance: LedgerBalance } | undefined;
+    let result: { count: number; nets: Record<string, number> } | undefined;
     try {
       inTransaction(ctx, (tx) => {
         if (importedIds(tx, ctx).length) throw new LedgerError("already_imported", "This Household already has imported Entries; undo-import first (rehearsals only).");
         const parties = householdPartyIds(tx, ctx);
+        const netsOf = () => {
+          const n: Record<string, number> = Object.fromEntries(parties.map((p) => [p, 0]));
+          for (const pair of getBalance(ctx).pairs) {
+            n[pair.creditorPartyId] = (n[pair.creditorPartyId] ?? 0) + pair.cents;
+            n[pair.debtorPartyId] = (n[pair.debtorPartyId] ?? 0) - pair.cents;
+          }
+          return n;
+        };
+        const before = netsOf(); // Entries already in the ledger (manual ones, before go-live) are not the import's to reconcile.
         for (const item of items) {
           if (item.kind === "settlement") insertSettlement(tx, ctx, item);
           else {
@@ -37,7 +46,14 @@ export const imports = {
             insertExpense(tx, ctx, { ...item, shares });
           }
         }
-        result = { count: items.length, balance: getBalance(ctx) };
+        // What was written, not what was planned: each Party's net from the Balance the stored rows derive.
+        const after = netsOf();
+        const nets = Object.fromEntries(parties.map((p) => [p, after[p]! - before[p]!]));
+        result = { count: items.length, nets };
+        const expected = opts.expectedNets;
+        if (expected && Object.keys({ ...nets, ...expected }).some((p) => (nets[p] ?? 0) !== (expected[p] ?? 0))) {
+          throw new LedgerError("import_failed", "Reconciliation mismatch: the Balance derived from the written Entries differs from the Total balance row.", { nets });
+        }
         if (opts.dryRun) tx.rollback();
       });
     } catch (e) {
