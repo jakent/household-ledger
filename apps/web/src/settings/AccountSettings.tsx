@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { api, type Passkey } from "../api/client";
+import { endSession } from "../query-client";
 import { useAgentTokens, useDevices, useInvites, usePasskeys, useRecoveryLinks } from "../api/account";
 import { useHousehold, useMe } from "../api/hooks";
 import { when } from "../lib/format";
@@ -41,8 +42,7 @@ export function AccountSettings() {
     api.auth.logout().then(
       () => {
         navigate({ to: "/" });
-        qc.getMutationCache().clear();
-        return qc.resetQueries();
+        return endSession(qc);
       },
       (e: Error) => setError(e.message),
     );

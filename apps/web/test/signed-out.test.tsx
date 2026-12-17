@@ -64,7 +64,11 @@ describe("signed out", () => {
     const { user } = renderApp("/", ledger);
     await user.type(await screen.findByLabelText("Setup token"), "right");
     expect(screen.queryByLabelText("Party")).toBeNull();
+    // Typing sends nothing: only Continue sends the token.
+    expect(ledger.called("GET", "/api/auth/status").map((c) => c.headers?.["x-setup-token"])).toEqual([undefined]);
     await user.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByLabelText("Your name");
+    expect(ledger.called("GET", "/api/auth/status").map((c) => c.headers?.["x-setup-token"])).toEqual([undefined, "right"]);
     await user.type(await screen.findByLabelText("Your name"), "Avery");
     await user.click(screen.getByRole("button", { name: "Register" }));
     await waitFor(() => expect(ledger.called("POST", "/api/auth/register/options")[0]!.body).toMatchObject({ intent: "setup", setupToken: "right", displayName: "Avery", partyId: "p1" }));
