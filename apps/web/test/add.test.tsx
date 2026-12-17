@@ -186,3 +186,96 @@ describe("Edit an Entry", () => {
     expect(body.shares).toEqual({ [RIVERSIDE]: { rule: "fraction", numerator: 1, denominator: 2 } });
   });
 });
+
+describe("Add an Expense: the first Note", () => {
+  it("opens the new Expense and shows the Note's refusal there, with the Note ready to send again", async () => {
+    const { user, ledger, history } = renderApp("/add");
+    ledger.overrides.push((c) => (c.path === "/api/entries/new-1/notes" ? ledger.error(400, "invalid_input", "That Note is too long.") : undefined));
+    await fill(user, "Amount", "10");
+    await user.selectOptions(screen.getByLabelText("Category"), GROCERIES);
+    await user.type(screen.getByLabelText("Note (optional)"), "My first Note");
+    await user.click(screen.getByRole("button", { name: "Add Expense" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/entries/new-1"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("That Note is too long.");
+    expect(screen.getByRole("textbox", { name: "Add a Note" })).toHaveValue("My first Note");
+    expect(ledger.called("POST", "/api/entries")).toHaveLength(1);
+    // Sending it again adds the Note to the same Expense, never a second Expense.
+    ledger.overrides.length = 0;
+    await user.click(screen.getByRole("button", { name: "Add Note" }));
+    await waitFor(() => expect(ledger.called("POST", "/api/entries/new-1/notes")).toHaveLength(2));
+    expect(ledger.called("POST", "/api/entries")).toHaveLength(1);
+  });
+});
+
+describe("Shares of zero and denominators of zero", () => {
+  it("refuses a fraction with denominator 0", async () => {
+    const { user } = renderApp("/add");
+    await fill(user, "Amount", "10");
+    await user.selectOptions(screen.getByLabelText("Category"), GROCERIES);
+    await fill(user, "Hilltop denominator", "0");
+    expect(screen.getByRole("button", { name: "Add Expense" })).toBeDisabled();
+  });
+
+  it("accepts an exact amount Share of 0 and sends it", async () => {
+    const { user, ledger } = renderApp("/add");
+    await fill(user, "Amount", "10");
+    await user.selectOptions(screen.getByLabelText("Category"), GROCERIES);
+    await user.click(screen.getByRole("button", { name: "Exact amount" }));
+    await fill(user, "Hilltop amount", "0");
+    expect(screen.getByText("Hilltop will owe $0.00")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add Expense" }));
+    await waitFor(() => expect(ledger.called("POST", "/api/entries")).toHaveLength(1));
+    expect((ledger.called("POST", "/api/entries")[0]!.body as { shares: unknown }).shares).toEqual({ [HILLTOP]: { rule: "amount", amountCents: 0 } });
+  });
+});
+
+describe("Edit a Settlement", () => {
+  const settlement = (method: "zelle" | null) =>
+    entry({ id: "s1", kind: "settlement", description: "", payerPartyId: HILLTOP, payeePartyId: RIVERSIDE, settlementMethod: method, amountCents: 5000, shares: [], categoryId: null, date: "2026-12-05" });
+
+  it("keeps its method, date and direction when only the amount changes", async () => {
+    const ledger = new FakeLedger();
+    ledger.entries = [settlement("zelle")];
+    const { user, history } = renderApp("/entries/s1/edit", ledger);
+    await waitFor(() => expect(screen.getByLabelText("Via")).toHaveValue("zelle"));
+    expect(screen.getByLabelText("Date")).toHaveValue("2026-12-05");
+    await fill(user, "Amount sent", "40");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/entries/s1"));
+    expect(ledger.called("PATCH", "/api/entries/s1")[0]!.body).toEqual({ amountCents: 4000 });
+  });
+
+  it("leaves a Settlement with no method without one", async () => {
+    const ledger = new FakeLedger();
+    ledger.entries = [settlement(null)];
+    const { user, history } = renderApp("/entries/s1/edit", ledger);
+    await waitFor(() => expect(screen.getByLabelText("Via")).toHaveValue(""));
+    await fill(user, "Amount sent", "40");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/entries/s1"));
+    expect(ledger.called("PATCH", "/api/entries/s1")[0]!.body).toEqual({ amountCents: 4000 });
+  });
+
+  it("changes the method when the Person does", async () => {
+    const ledger = new FakeLedger();
+    ledger.entries = [settlement("zelle")];
+    const { user } = renderApp("/entries/s1/edit", ledger);
+    await waitFor(() => expect(screen.getByLabelText("Via")).toHaveValue("zelle"));
+    await user.selectOptions(screen.getByLabelText("Via"), "cash");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(ledger.called("PATCH", "/api/entries/s1")).toHaveLength(1));
+    expect(ledger.called("PATCH", "/api/entries/s1")[0]!.body).toEqual({ settlementMethod: "cash" });
+  });
+
+  it("shows a refusal and stays on the form", async () => {
+    const ledger = new FakeLedger();
+    ledger.entries = [settlement("zelle")];
+    ledger.overrides.push((c) => (c.method === "PATCH" ? ledger.error(400, "invalid_input", "Nope.") : undefined));
+    const { user, history } = renderApp("/entries/s1/edit", ledger);
+    await waitFor(() => expect(screen.getByLabelText("Via")).toHaveValue("zelle"));
+    await fill(user, "Amount sent", "40");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nope.");
+    expect(history.location.pathname).toBe("/entries/s1/edit");
+  });
+});

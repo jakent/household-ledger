@@ -1,12 +1,12 @@
 import type { HistoryView } from "@hl/shared";
 import { when } from "../lib/format";
+import { historyActor } from "../lib/history";
 import type { Labels } from "../lib/labels";
 
 const VERBS: Record<string, string> = {
   create: "created", update: "edited", confirm: "confirmed", discard: "discarded", delete: "deleted", restore: "restored",
   flag: "flagged", resolve: "resolved the Flag on", link: "linked", unlink: "unlinked", archive: "archived", unarchive: "unarchived",
 };
-const CHANNELS: Record<string, string> = { mcp: "An agent", schedule: "A Schedule", import: "The import", ui: "Someone" };
 const WORDS: Record<string, string> = {
   amountCents: "amount", date: "date", description: "description", payerPartyId: "payer", paidByPersonId: "paying Person", categoryId: "Category",
   payeePartyId: "payee", settlementMethod: "method", body: "text", shares: "Shares",
@@ -21,15 +21,16 @@ function changed(h: HistoryView): string {
   return keys.length ? `: ${keys.map((k) => WORDS[k]).join(", ")}` : "";
 }
 
-export function HistoryList({ history, labels }: { history: HistoryView[]; labels: Labels }) {
+/** `entryAgent` names the agent when a row's own snapshot does not. */
+export function HistoryList({ history, labels, entryAgent }: { history: HistoryView[]; labels: Labels; entryAgent: string | null }) {
   return (
     <section aria-labelledby="history-h">
       <h2 id="history-h" className="section-h">History</h2>
       <ul className="thread">
         {history.map((h) => (
           <li key={h.id} className="note small">
-            <b>{h.actorPersonId ? labels.person(h.actorPersonId) : CHANNELS[h.channel]}</b>{" "}
-            {VERBS[h.action] ?? h.action}{h.subjectKind === "note" ? " a note" : ""}{changed(h)}{h.reason ? ` (${h.reason})` : ""}{" "}
+            <b>{historyActor(h, labels, entryAgent)}</b>{" "}
+            {VERBS[h.action] ?? h.action}{h.subjectKind === "note" ? " a Note" : ""}{changed(h)}{h.reason ? ` (${h.reason})` : ""}{" "}
             <span className="mute">· {when(h.at)}</span>
           </li>
         ))}

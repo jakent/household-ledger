@@ -9,6 +9,21 @@ async function addVirtualAuthenticator(page: Page) {
   });
 }
 
+test("the page loads with no Content-Security-Policy violation", async ({ page }) => {
+  const violations: string[] = [];
+  await page.addInitScript(() => {
+    (window as unknown as { __csp: string[] }).__csp = [];
+    document.addEventListener("securitypolicyviolation", (e) => (window as unknown as { __csp: string[] }).__csp.push(`${e.violatedDirective}: ${e.blockedURI}`));
+  });
+  page.on("console", (m) => /Content Security Policy|Content-Security-Policy/i.test(m.text()) && violations.push(m.text()));
+  page.on("pageerror", (e) => violations.push(e.message));
+  await page.goto("/");
+  await expect(page.getByText("Not signed in")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  violations.push(...(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)));
+  expect(violations).toEqual([]);
+});
+
 test("the first Person registers with the setup token, signs out and back in, and invites a second Person by a fragment link", async ({ page, browser, baseURL }) => {
   await addVirtualAuthenticator(page);
   await page.goto("/");

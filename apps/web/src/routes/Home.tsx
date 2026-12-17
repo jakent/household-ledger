@@ -1,29 +1,44 @@
 import { Link } from "@tanstack/react-router";
+import { MAX_PAGE } from "@hl/shared";
 import { useBalance, useEntries, useHousehold, useMe, useNeedsALook } from "../api/hooks";
-import { BalanceHeader } from "../components/BalanceHeader";
+import { BalanceHeader, type BalanceState } from "../components/BalanceHeader";
 import { EntryRow } from "../components/EntryRow";
-import { balanceLines } from "../lib/balance-lines";
+import { PageHeading } from "../components/PageHeading";
+import { balanceLines, partiesLine } from "../lib/balance-lines";
 import { makeLabels } from "../lib/labels";
 
+const LATEST = 5;
+
 export function Home() {
-  const me = useMe().data;
-  const labels = makeLabels(useHousehold().data);
-  const balance = useBalance().data;
-  const needs = useNeedsALook().data;
-  const latest = useEntries({ status: "confirmed", limit: 5 }).data;
-  const look = [...(needs?.drafts ?? []), ...(needs?.flagged ?? [])];
+  const me = useMe().data!;
+  const household = useHousehold().data;
+  const labels = makeLabels(household);
+  const balance = useBalance();
+  const needs = useNeedsALook();
+  const pinned = needs.data ? [...needs.data.drafts, ...needs.data.flagged] : [];
+  // Entries pinned under Needs a look are not repeated in Latest, so ask for enough to still fill it.
+  const latest = useEntries({ status: "confirmed", limit: Math.min(LATEST + (needs.data?.flagged.length ?? 0), MAX_PAGE) }, !!needs.data);
+  const pinnedIds = new Set(pinned.map((e) => e.id));
+  const recent = (latest.data?.entries ?? []).filter((e) => !pinnedIds.has(e.id)).slice(0, LATEST);
+
+  const state: BalanceState =
+    balance.isError ? { kind: "error", message: balance.error.message, retry: () => void balance.refetch() }
+    : balance.data && household ? { kind: "ready", lines: balanceLines(balance.data.pairs, me.person.partyId, labels) }
+    : { kind: "loading" };
+
   return (
     <>
-      <BalanceHeader lines={me && balance ? balanceLines(balance.pairs, me.person.partyId, labels) : []} />
-      {look.length > 0 && (
-        <section aria-labelledby="needs-h">
-          <h2 id="needs-h" className="section-h">Needs a look</h2>
-          <div className="list">{look.map((e) => <EntryRow key={e.id} entry={e} labels={labels} />)}</div>
-        </section>
-      )}
+      <PageHeading className="sr-only">Home</PageHeading>
+      <BalanceHeader state={state} between={household ? partiesLine(household.parties, me.person.partyId) : ""} />
+      <section aria-labelledby="needs-h">
+        <h2 id="needs-h" className="section-h">Needs a look ({pinned.length})</h2>
+        {needs.isError && <p role="alert" className="error">{needs.error.message}</p>}
+        {needs.data && pinned.length === 0 && <p className="pad tight mute">Nothing needs a look.</p>}
+        <div className="list">{pinned.map((e) => <EntryRow key={e.id} entry={e} labels={labels} myPartyId={me.person.partyId} />)}</div>
+      </section>
       <section aria-labelledby="latest-h">
         <h2 id="latest-h" className="section-h">Latest</h2>
-        <div className="list">{(latest?.entries ?? []).map((e) => <EntryRow key={e.id} entry={e} labels={labels} />)}</div>
+        <div className="list">{recent.map((e) => <EntryRow key={e.id} entry={e} labels={labels} myPartyId={me.person.partyId} />)}</div>
         <p className="more"><Link to="/activity">See all activity →</Link></p>
       </section>
     </>

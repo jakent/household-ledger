@@ -16,7 +16,7 @@ describe("the app shell", () => {
     const ledger = new FakeLedger();
     ledger.balance = { pairs: [], draftCount: 2, openFlagCount: 1 };
     renderApp("/activity", ledger);
-    const home = await screen.findByRole("link", { name: /Home/ });
+    const home = await screen.findByRole("link", { name: "Home, 3 to look at" });
     expect(await within(home).findByText("3")).toBeInTheDocument();
   });
 

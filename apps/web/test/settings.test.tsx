@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { BLAKE, CLEANING, FakeLedger, GROCERIES, HILLTOP, RIVERSIDE } from "./fakeApi";
+import { BLAKE, CLEANING, FakeLedger, GROCERIES, HILLTOP, RIVERSIDE, gate } from "./fakeApi";
 import { renderApp } from "./render";
 
 const section = async (name: string) => within(await screen.findByRole("region", { name }));
@@ -172,5 +172,122 @@ describe("Settings → Account", () => {
     await user.click(a.getByRole("button", { name: "Create recovery link" }));
     expect(await a.findByText("http://localhost/recover#token=xyz")).toBeInTheDocument();
     expect(ledger.called("POST", "/api/account/recovery-links")[0]!.body).toEqual({ personId: BLAKE });
+  });
+});
+
+describe("Settings → Display: a failed save", () => {
+  it("puts the old value back, on screen and on the page", async () => {
+    const ledger = new FakeLedger();
+    ledger.preferences = { textSize: 1, bold: false, highContrast: false };
+    ledger.overrides.push((c) => (c.method === "PATCH" && c.path === "/api/me/preferences" ? ledger.error(500, "boom", "Could not save.") : undefined));
+    const { user } = renderApp("/settings", ledger);
+    const display = await section("Display");
+    await waitFor(() => expect(display.getByRole("radio", { name: "Large" })).toBeChecked());
+    // Hold the re-read so only the rollback can restore the old value.
+    const held = gate();
+    ledger.overrides.unshift((c) => (c.method === "GET" && c.path === "/api/me/preferences" ? held.promise.then(() => ledger.json(ledger.preferences)) : undefined));
+    await user.click(display.getByRole("radio", { name: "Largest" }));
+    await waitFor(() => expect(ledger.called("PATCH", "/api/me/preferences")).toHaveLength(1));
+    await waitFor(() => expect(display.getByRole("radio", { name: "Large" })).toBeChecked());
+    expect(document.documentElement.dataset.textSize).toBe("1");
+    held.open();
+  });
+});
+
+describe("Settings → Account: a refused write is shown", () => {
+  const refuse = (ledger: FakeLedger, method: string, path: RegExp) =>
+    ledger.overrides.push((c) => (c.method === method && path.test(c.path) ? ledger.error(500, "boom", "The server said no.") : undefined));
+
+  it("on creating an agent token, and shows no token", async () => {
+    const ledger = new FakeLedger();
+    refuse(ledger, "POST", /agent-tokens/);
+    const { user } = renderApp("/settings", ledger);
+    const a = await section("Account");
+    await user.type(await a.findByLabelText("Agent name"), "claude-chat");
+    await user.click(a.getByRole("button", { name: "Create token" }));
+    expect(await a.findByRole("alert")).toHaveTextContent("The server said no.");
+    expect(a.queryByText(/only time/)).toBeNull();
+  });
+
+  it("on revoking an agent token", async () => {
+    const ledger = new FakeLedger();
+    ledger.agentTokens = [{ id: "t1", name: "claude-chat", createdAt: "2026-12-01T00:00:00Z", lastUsedAt: null, revokedAt: null }];
+    refuse(ledger, "DELETE", /agent-tokens/);
+    const { user } = renderApp("/settings", ledger);
+    const a = await section("Account");
+    await user.click(await a.findByRole("button", { name: "Revoke claude-chat" }));
+    expect(await a.findByRole("alert")).toHaveTextContent("The server said no.");
+  });
+
+  it("on creating and cancelling an Invite", async () => {
+    const ledger = new FakeLedger();
+    ledger.invites = [{ id: "i1", displayName: "Dana", partyId: HILLTOP, expiresAt: "2026-12-19T00:00:00Z" }];
+    refuse(ledger, "POST", /invites/);
+    refuse(ledger, "DELETE", /invites/);
+    const { user } = renderApp("/settings", ledger);
+    const a = await section("Account");
+    await user.click(await a.findByRole("button", { name: "Cancel Invite for Dana" }));
+    expect(await a.findByRole("alert")).toHaveTextContent("The server said no.");
+    await user.type(a.getByLabelText("New Person’s name"), "Eli");
+    await user.click(a.getByRole("button", { name: "Create Invite" }));
+    await waitFor(() => expect(ledger.called("POST", "/api/account/invites")).toHaveLength(1));
+    expect(await a.findByRole("alert")).toHaveTextContent("The server said no.");
+    expect(a.queryByText(/only time/)).toBeNull();
+  });
+
+  it("on creating and cancelling a recovery link", async () => {
+    const ledger = new FakeLedger();
+    ledger.recoveryLinks = [{ id: "r1", personId: BLAKE, displayName: "Blake", issuedBy: null, expiresAt: "2026-12-19T00:00:00Z" }];
+    refuse(ledger, "POST", /recovery-links/);
+    refuse(ledger, "DELETE", /recovery-links/);
+    const { user } = renderApp("/settings", ledger);
+    const a = await section("Account");
+    await user.click(await a.findByRole("button", { name: "Cancel recovery link for Blake" }));
+    expect(await a.findByRole("alert")).toHaveTextContent("The server said no.");
+    await user.click(a.getByRole("button", { name: "Create recovery link" }));
+    await waitFor(() => expect(ledger.called("POST", "/api/account/recovery-links")).toHaveLength(1));
+    expect(await a.findByRole("alert")).toHaveTextContent("The server said no.");
+  });
+
+  it("on signing out another device, renaming and removing a passkey", async () => {
+    const ledger = new FakeLedger();
+    refuse(ledger, "DELETE", /devices|passkeys/);
+    refuse(ledger, "PATCH", /passkeys/);
+    const { user } = renderApp("/settings", ledger);
+    const a = await section("Account");
+    const laptop = (await a.findByText("Laptop · Chrome on macOS")).closest("li")!;
+    await user.click(within(laptop).getByRole("button", { name: "Sign out" }));
+    expect(await a.findByRole("alert")).toHaveTextContent("The server said no.");
+    const spare = (await a.findByText("Spare key")).closest("li")!;
+    await user.click(within(spare).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(ledger.called("DELETE", "/api/account/passkeys/pk-2")).toHaveLength(1));
+    await user.click(within(spare).getByRole("button", { name: "Rename" }));
+    await user.click(within(spare).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(ledger.called("PATCH", "/api/account/passkeys/pk-2")).toHaveLength(1));
+    expect(await a.findAllByRole("alert")).not.toHaveLength(0);
+  });
+
+  it("on signing out this device, staying signed in", async () => {
+    const ledger = new FakeLedger();
+    ledger.overrides.push((c) => (c.path === "/api/auth/logout" ? ledger.error(500, "boom", "The server said no.") : undefined));
+    const { user } = renderApp("/settings", ledger);
+    const a = await section("Account");
+    await user.click(await a.findByRole("button", { name: "Sign out of this device" }));
+    expect(await a.findByRole("alert")).toHaveTextContent("The server said no.");
+    expect(screen.getByRole("navigation", { name: "Tabs" })).toBeInTheDocument();
+  });
+
+  it("never keeps a shown-once token: Done removes it for good", async () => {
+    const { user } = renderApp("/settings");
+    const a = await section("Account");
+    await user.type(await a.findByLabelText("Agent name"), "claude-chat");
+    await user.click(a.getByRole("button", { name: "Create token" }));
+    await a.findByText("tok_secret_123");
+    await user.click(a.getByRole("button", { name: "Done" }));
+    expect(a.queryByText("tok_secret_123")).toBeNull();
+    // Another write (a revoke refreshes the lists) must not bring it back.
+    await user.click(await a.findByRole("button", { name: "Revoke claude-chat" }));
+    await a.findByText("Revoked");
+    expect(a.queryByText("tok_secret_123")).toBeNull();
   });
 });

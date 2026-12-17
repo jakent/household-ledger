@@ -1,20 +1,9 @@
-import { parseDollars, formatCents, type CategoryView, type EntryView, type HouseholdWithCategories, type ShareRule, type SharesInput } from "@hl/shared";
+import { MAX_DESCRIPTION, MAX_NOTE, parseDollars, formatCents, type CategoryView, type EntryView, type HouseholdWithCategories, type ShareRule } from "@hl/shared";
 import { useMemo, useState } from "react";
+import type { ExpenseValues } from "../lib/entry-values";
 import { emptyField, fieldFromRule, previewShares, ruleFromField, type ShareField } from "../lib/share-fields";
 import { money } from "../lib/format";
 import { ShareEditor } from "./ShareEditor";
-
-export interface ExpenseValues {
-  date: string;
-  amountCents: number;
-  description: string;
-  payerPartyId: string;
-  paidByPersonId: string | null;
-  categoryId: string | null;
-  /** Present when the Person set the Shares (or there is no Category to take them from). */
-  shares: SharesInput | undefined;
-  note: string;
-}
 
 interface Props {
   household: HouseholdWithCategories;
@@ -25,7 +14,7 @@ interface Props {
   entry?: EntryView;
   submitLabel: string;
   error?: string | undefined;
-  onSubmit: (values: ExpenseValues, changed: { shares: boolean }) => Promise<unknown>;
+  onSubmit: (values: ExpenseValues) => Promise<unknown>;
 }
 
 const MESSAGES = { too_much: "Shares add up to more than the amount.", invalid: "A Share can’t be more than the whole." } as const;
@@ -63,33 +52,32 @@ export function ExpenseForm({ household, categories, me, today, entry, submitLab
   const changeCategory = (id: string) => {
     setCategoryId(id);
     setFields(defaultsFor(id, payer));
-    setOverridden(!!entry);
+    setOverridden(false);
   };
   const changePayer = (id: string) => {
     setPayer(id);
     setPerson(household.parties.find((p) => p.id === id)!.people.some((x) => x.id === me.personId) ? me.personId : "");
     setFields(defaultsFor(categoryId, id));
-    setOverridden(!!entry);
+    setOverridden(false);
   };
   const edit = (partyId: string, f: ShareField) => {
     setFields({ ...fields, [partyId]: f });
     setOverridden(true);
   };
 
-  const needsShares = overridden || !categoryId;
-  const ready = amountCents !== null && preview.ok && (categoryId !== "" || needsShares);
+  const ready = amountCents !== null && preview.ok;
   const message = preview.ok || preview.reason === "incomplete" ? null : MESSAGES[preview.reason];
 
   const submit = async () => {
     if (!ready || amountCents === null) return;
-    const shares = needsShares ? Object.fromEntries(others.map((p) => [p.id, ruleFromField(fields[p.id] ?? emptyField)!])) : undefined;
+    const shares = Object.fromEntries(others.map((p) => [p.id, ruleFromField(fields[p.id] ?? emptyField)!]));
     setBusy(true);
-    await onSubmit({ date, amountCents, description: description.trim(), payerPartyId: payer, paidByPersonId: person || null, categoryId: categoryId || null, shares, note: note.trim() }, { shares: needsShares }).finally(() => setBusy(false));
+    await onSubmit({ date, amountCents, description: description.trim(), payerPartyId: payer, paidByPersonId: person || null, categoryId: categoryId || null, shares, sharesOverridden: overridden, note: note.trim() }).finally(() => setBusy(false));
   };
 
   return (
     <form className="form" onSubmit={(e) => (e.preventDefault(), submit())}>
-      <label className="field">Description<input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Electric (Dec)" /></label>
+      <label className="field">Description<input value={description} maxLength={MAX_DESCRIPTION} onChange={(e) => setDescription(e.target.value)} placeholder="Electric (Dec)" /></label>
       <label className="field">Amount<input inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
       <label className="field">Date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
       <label className="field">Paid by
@@ -115,7 +103,7 @@ export function ExpenseForm({ household, categories, me, today, entry, submitLab
           ? others.map((p) => <span key={p.id} className="block"><b>{p.name} will owe {money(preview.owed[p.id] ?? 0)}</b></span>)
           : message ?? <span className="mute">Enter an amount and a Share to see the split.</span>}
       </p>
-      {!entry && <label className="field">Note (optional)<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything worth remembering" /></label>}
+      {!entry && <label className="field">Note (optional)<textarea rows={2} maxLength={MAX_NOTE} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything worth remembering" /></label>}
       {error && <p role="alert" className="error">{error}</p>}
       <button className="btn block" type="submit" disabled={!ready || busy}>{submitLabel}</button>
     </form>

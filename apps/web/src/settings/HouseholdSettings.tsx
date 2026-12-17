@@ -1,7 +1,7 @@
 import type { CategoryView, ShareRule } from "@hl/shared";
 import { useState } from "react";
-import { api } from "../api/client";
-import { useCategories, useCategoryWrite, useHousehold } from "../api/hooks";
+import { useCategories, useHousehold } from "../api/hooks";
+import { useCategoryActions } from "../api/writes";
 import { makeLabels } from "../lib/labels";
 import { money } from "../lib/format";
 import { CategoryEditor } from "./CategoryEditor";
@@ -14,12 +14,7 @@ export function HouseholdSettings() {
   const categories = useCategories(showArchived).data ?? [];
   const labels = makeLabels(household);
   const [editing, setEditing] = useState<CategoryView | "new" | null>(null);
-  const [error, setError] = useState<string>();
-  const create = useCategoryWrite(api.categories.create);
-  const update = useCategoryWrite((a: { id: string; body: Parameters<typeof api.categories.update>[1] }) => api.categories.update(a.id, a.body));
-  const archive = useCategoryWrite(api.categories.archive);
-  const unarchive = useCategoryWrite(api.categories.unarchive);
-  const act = (p: Promise<unknown>) => p.then(() => (setError(undefined), true), (e: Error) => (setError(e.message), false));
+  const act = useCategoryActions();
   const parties = household?.parties ?? [];
 
   return (
@@ -36,7 +31,7 @@ export function HouseholdSettings() {
       <ul className="list plain">
         {categories.map((c) =>
           editing !== "new" && editing?.id === c.id ? (
-            <li key={c.id}><CategoryEditor parties={parties} category={c} onCancel={() => setEditing(null)} onSave={(body) => act(update.mutateAsync({ id: c.id, body })).then((ok) => ok && setEditing(null))} /></li>
+            <li key={c.id}><CategoryEditor parties={parties} category={c} onCancel={() => setEditing(null)} onSave={(body) => act.update(c.id, body).then((ok) => ok && setEditing(null))} /></li>
           ) : (
             <li key={c.id} className="set-row stack">
               <b>{c.name}{c.archivedAt ? " (archived)" : ""}</b>
@@ -44,18 +39,18 @@ export function HouseholdSettings() {
               <span className="actions">
                 <button type="button" className="btn ghost" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>Edit</button>
                 {c.archivedAt ? (
-                  <button type="button" className="btn ghost" aria-label={`Unarchive ${c.name}`} onClick={() => act(unarchive.mutateAsync(c.id))}>Unarchive</button>
+                  <button type="button" className="btn ghost" aria-label={`Unarchive ${c.name}`} onClick={() => void act.unarchive(c.id)}>Unarchive</button>
                 ) : (
-                  <button type="button" className="btn ghost" aria-label={`Archive ${c.name}`} onClick={() => act(archive.mutateAsync(c.id))}>Archive</button>
+                  <button type="button" className="btn ghost" aria-label={`Archive ${c.name}`} onClick={() => void act.archive(c.id)}>Archive</button>
                 )}
               </span>
             </li>
           ),
         )}
       </ul>
-      {error && <p role="alert" className="error pad tight">{error}</p>}
+      {act.error && <p role="alert" className="error pad tight">{act.error}</p>}
       {editing === "new" ? (
-        <CategoryEditor parties={parties} onCancel={() => setEditing(null)} onSave={(body) => act(create.mutateAsync(body)).then((ok) => ok && setEditing(null))} />
+        <CategoryEditor parties={parties} onCancel={() => setEditing(null)} onSave={(body) => act.create(body).then((ok) => ok && setEditing(null))} />
       ) : (
         <div className="pad tight"><button type="button" className="btn ghost" onClick={() => setEditing("new")}>Add a Category</button></div>
       )}

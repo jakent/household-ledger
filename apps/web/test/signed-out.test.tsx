@@ -49,7 +49,7 @@ describe("signed out", () => {
     history.replaceState(null, "", "/recover#token=zzz");
     const ledger = signedOut();
     const { user } = renderApp("/recover", ledger);
-    expect(await screen.findByRole("heading", { name: "Recover your account" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Get back in" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Recover" }));
     await waitFor(() => expect(ledger.called("POST", "/api/auth/register/options")[0]!.body).toEqual({ intent: "recovery", token: "zzz" }));
   });

@@ -10,3 +10,9 @@ export function balanceLines(pairs: readonly PairBalance[], myPartyId: string, l
     amount: formatCents(r.cents), direction: r.direction, cents: r.cents, otherPartyId: r.otherPartyId,
   }));
 }
+
+/** "Riverside ⇄ Hilltop": the Parties a Balance is between, the caller's own first. */
+export function partiesLine(parties: readonly { id: string; name: string }[], myPartyId: string): string {
+  const mine = parties.filter((p) => p.id === myPartyId);
+  return [...mine, ...parties.filter((p) => p.id !== myPartyId)].map((p) => p.name).join(" ⇄ ");
+}

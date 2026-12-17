@@ -1,5 +1,6 @@
 import type { EntryView } from "@hl/shared";
 import { entryTitle, type Labels } from "../lib/labels";
+import { PageHeading } from "./PageHeading";
 import { money, shortDate } from "../lib/format";
 
 const METHODS: Record<string, string> = { venmo: "Venmo", zelle: "Zelle", cash: "Cash", other: "Other" };
@@ -11,7 +12,7 @@ export function EntryFacts({ entry: e, labels }: { entry: EntryView; labels: Lab
   return (
     <>
       <div className="title-row">
-        <h1 className="grow">{entryTitle(e)}</h1>
+        <PageHeading grow>{entryTitle(e)}</PageHeading>
         <p className="amount">{money(e.amountCents)}</p>
       </div>
       <p className="mute">{shortDate(e.date)} · {e.kind === "settlement" ? "Settlement" : "Expense"}</p>

@@ -1,9 +1,10 @@
 import { getRouteApi } from "@tanstack/react-router";
-import { useState } from "react";
-import { api } from "../api/client";
-import { useBalance, useCategories, useHousehold, useLedgerWrite, useMe } from "../api/hooks";
-import { ExpenseForm, type ExpenseValues } from "../components/ExpenseForm";
-import { SettlementForm, type SettlementValues } from "../components/SettlementForm";
+import { useBalance, useCategories, useHousehold, useMe } from "../api/hooks";
+import { useCreateExpense, useCreateSettlement } from "../api/writes";
+import { ExpenseForm } from "../components/ExpenseForm";
+import { PageHeading } from "../components/PageHeading";
+import { SettlementForm } from "../components/SettlementForm";
+import { settlementPrefill } from "../lib/settlement";
 import { todayIn } from "../lib/today";
 
 const route = getRouteApi("/add");
@@ -15,31 +16,16 @@ export function Add() {
   const household = useHousehold().data;
   const categories = useCategories().data;
   const balance = useBalance().data;
-  const [error, setError] = useState<string>();
-  const createExpense = useLedgerWrite(async (v: ExpenseValues) => {
-    const created = await api.entries.create({
-      kind: "expense", date: v.date, amountCents: v.amountCents, payerPartyId: v.payerPartyId,
-      ...(v.description ? { description: v.description } : {}), ...(v.paidByPersonId ? { paidByPersonId: v.paidByPersonId } : {}),
-      ...(v.categoryId ? { categoryId: v.categoryId } : {}), ...(v.shares ? { shares: v.shares } : {}),
-    });
-    if (v.note) await api.notes.add(created.id, v.note);
-    return created;
-  });
-  const createSettlement = useLedgerWrite((v: SettlementValues) =>
-    api.entries.create({ kind: "settlement", date: v.date, amountCents: v.amountCents, payerPartyId: v.payerPartyId, payeePartyId: v.payeePartyId, method: v.method }),
-  );
+  const expense = useCreateExpense();
+  const settlement = useCreateSettlement();
 
   if (!me || !household || !categories || !balance) return <p className="pad mute" role="status">Loading…</p>;
   const today = todayIn(me.household.timeZone);
-  const mine = balance.pairs.find((p) => p.debtorPartyId === me.person.partyId || p.creditorPartyId === me.person.partyId);
-  const other = household.parties.find((p) => p.id !== me.person.partyId)!;
-  const initial = mine
-    ? { fromPartyId: mine.debtorPartyId, toPartyId: mine.creditorPartyId, cents: mine.cents }
-    : { fromPartyId: me.person.partyId, toPartyId: other.id, cents: null };
+  const start = settlementPrefill(balance.pairs, me.person.partyId, household.parties);
 
   return (
     <div className="pad">
-      <h1>Add</h1>
+      <PageHeading>Add</PageHeading>
       <div className="seg" role="group" aria-label="Kind">
         {(["expense", "settlement"] as const).map((k) => (
           <button key={k} type="button" className={kind === k ? "on" : ""} aria-pressed={kind === k} onClick={() => navigate({ search: { kind: k }, replace: true })}>
@@ -49,13 +35,17 @@ export function Add() {
       </div>
       {kind === "expense" ? (
         <ExpenseForm
-          household={household} categories={categories} me={{ personId: me.person.id, partyId: me.person.partyId }} today={today} submitLabel="Add Expense" error={error}
-          onSubmit={(v) => createExpense.mutateAsync(v).then((e) => navigate({ to: "/entries/$entryId", params: { entryId: e.id } }), (e: Error) => setError(e.message))}
+          household={household} categories={categories} me={{ personId: me.person.id, partyId: me.person.partyId }} today={today} submitLabel="Add Expense" error={expense.error}
+          onSubmit={async (v) => {
+            const created = await expense.create(v);
+            // The Expense exists even if its first Note was refused: open it there, with the Note ready to send again.
+            if (created) await navigate({ to: "/entries/$entryId", params: { entryId: created.entry.id }, ...(created.noteError ? { state: { failedNote: { body: created.note, message: created.noteError } } } : {}) });
+          }}
         />
       ) : (
         <SettlementForm
-          key={`${initial.fromPartyId}-${initial.cents}`} household={household} initial={initial} today={today} submitLabel="Record Settlement" error={error}
-          onSubmit={(v) => createSettlement.mutateAsync(v).then(() => navigate({ to: "/" }), (e: Error) => setError(e.message))}
+          key={`${start.fromPartyId}-${start.cents}`} household={household} initial={{ ...start, date: today, method: "venmo" }} submitLabel="Record Settlement" error={settlement.error}
+          onSubmit={async (v) => (await settlement.create(v)) && navigate({ to: "/" })}
         />
       )}
     </div>

@@ -47,7 +47,7 @@ describe("Activity", () => {
     ["Flagged", "hasOpenFlag", "true"],
     ["Drafts", "status", "draft"],
     ["From agents", "hasSourceAgent", "true"],
-    ["With notes", "hasNotes", "true"],
+    ["With Notes", "hasNotes", "true"],
   ])("the %s chip filters by %s", async (chip, param, value) => {
     const { user, ledger } = renderApp("/activity", world());
     await screen.findByText("Groceries");

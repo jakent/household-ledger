@@ -1,7 +1,8 @@
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { forgetSession } from "../query-client";
 
 type RegistrationOptions = Parameters<typeof startRegistration>[0]["optionsJSON"];
 type AuthenticationOptions = Parameters<typeof startAuthentication>[0]["optionsJSON"];
@@ -23,6 +24,8 @@ function takeLinkToken(): { kind: "invite" | "recovery"; token: string } | null 
 export function SignedOut() {
   const qc = useQueryClient();
   const [link] = useState(takeLinkToken);
+  // Whatever the last Person read stays out of reach of whoever signs in next.
+  useEffect(() => forgetSession(qc), [qc]);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ setupToken: "", displayName: "", partyId: "" });
   const [passkeyName, setPasskeyName] = useState("This device");
@@ -56,7 +59,7 @@ export function SignedOut() {
       <h1>Household Ledger</h1>
       {link ? (
         <form onSubmit={(e) => (e.preventDefault(), acceptLink())}>
-          <h2>{link.kind === "invite" ? "Join the Household" : "Recover your account"}</h2>
+          <h2>{link.kind === "invite" ? "Join the Household" : "Get back in"}</h2>
           <label className="field">Name this passkey <input value={passkeyName} onChange={(e) => setPasskeyName(e.target.value)} /></label>
           <button className="btn" type="submit">{link.kind === "invite" ? "Join" : "Recover"}</button>
         </form>

@@ -7,7 +7,7 @@ export const FILTERS = [
   { key: "flagged", label: "Flagged", query: { hasOpenFlag: true } },
   { key: "drafts", label: "Drafts", query: { status: "draft" } },
   { key: "agents", label: "From agents", query: { hasSourceAgent: true } },
-  { key: "notes", label: "With notes", query: { hasNotes: true } },
+  { key: "notes", label: "With Notes", query: { hasNotes: true } },
 ] as const satisfies readonly { key: string; label: string; query: EntrySearch }[];
 
 export type FilterKey = (typeof FILTERS)[number]["key"];

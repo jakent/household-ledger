@@ -25,7 +25,7 @@ async function phone(browser: Browser, baseURL: string) {
   return page;
 }
 
-/** A tab in the bottom bar (the page also has links of its own, such as "← Activity"). */
+/** A tab in the bottom bar (the page also has links of its own). */
 const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: new RegExp(name) });
 
 const seedDraft = (description: string, cents: number) =>
@@ -40,6 +40,7 @@ async function expectNothingCut(page: Page) {
     for (const el of document.body.querySelectorAll("*")) {
       const r = el.getBoundingClientRect();
       if (r.width === 0 && r.height === 0) continue;
+      if (el.classList.contains("sr-only")) continue; // hidden on purpose, still read aloud
       const name = `<${el.tagName.toLowerCase()} class="${(el as HTMLElement).className}"> "${(el.textContent ?? "").trim().slice(0, 30)}"`;
       if (r.right > vw + 1 || r.left < -1) out.push(`${name} is outside the screen (${Math.round(r.left)}..${Math.round(r.right)} of ${vw})`);
       const cs = getComputedStyle(el);
@@ -51,6 +52,24 @@ async function expectNothingCut(page: Page) {
     return out;
   });
   expect(problems).toEqual([]);
+}
+
+/** The tab bar is one row, and the Home badge sits beside its label rather than over it. */
+async function expectTabBarOneRow(page: Page, expectBadge: boolean) {
+  const m = await page.getByRole("navigation", { name: "Tabs" }).evaluate((nav) => {
+    const box = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r ? { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height } : null; };
+    const tabs = [...nav.querySelectorAll(".tab")].map(box);
+    return { nav: box(nav)!, tabs, label: box(nav.querySelector(".tab .tab-label")), badge: box(nav.querySelector(".badge")) };
+  });
+  expect(m.tabs).toHaveLength(5);
+  for (const t of m.tabs) expect(Math.abs(t!.top - m.tabs[0]!.top)).toBeLessThan(1);
+  expect(m.nav.height).toBeLessThanOrEqual(m.tabs[0]!.height + 2);
+  expect(m.nav.height).toBeLessThan(90); // one slim row, not a stack of them
+  if (expectBadge) {
+    expect(m.badge).not.toBeNull();
+    const overlaps = m.badge!.left < m.label!.right - 0.5 && m.badge!.right > m.label!.left + 0.5 && m.badge!.top < m.label!.bottom - 0.5 && m.badge!.bottom > m.label!.top + 0.5;
+    expect(overlaps).toBe(false);
+  }
 }
 
 test.afterAll(async () => {
@@ -107,7 +126,7 @@ test("an agent's Draft is confirmed, another is discarded", async () => {
   seedDraft("Electric bill", 6000);
   seedDraft("Wrong receipt", 1500);
   await avery.reload();
-  const needs = avery.getByRole("region", { name: "Needs a look" });
+  const needs = avery.getByRole("region", { name: /Needs a look/ });
   await expect(needs.getByText("Electric bill")).toBeVisible();
   await expect(tab(avery, "Home").getByText("2")).toBeVisible();
 
@@ -117,11 +136,11 @@ test("an agent's Draft is confirmed, another is discarded", async () => {
   await expect(avery.getByText("Electric bill")).toBeVisible();
   await expect(avery.getByText("Wrong receipt")).toHaveCount(0);
 
-  await avery.getByRole("region", { name: "Needs a look" }).getByText("Electric bill").click();
+  await avery.getByRole("region", { name: /Needs a look/ }).getByText("Electric bill").click();
   await avery.getByRole("button", { name: "Confirm" }).click();
   await expect(avery.getByRole("button", { name: "Confirm" })).toHaveCount(0);
   await tab(avery, "Home").click();
-  await expect(avery.getByRole("region", { name: "Needs a look" })).toHaveCount(0);
+  await expect(avery.getByRole("region", { name: "Needs a look (0)" }).getByText("Nothing needs a look.")).toBeVisible();
   await expect(avery.getByRole("region", { name: "Balance" }).getByText("$72.18")).toBeVisible(); // 42.18 + half of 60.00
 });
 
@@ -137,19 +156,26 @@ test("one Person flags an Entry and the other resolves it", async () => {
 
   await tab(avery, "Home").click();
   await avery.reload();
-  const needs = avery.getByRole("region", { name: "Needs a look" });
+  const needs = avery.getByRole("region", { name: /Needs a look/ });
   await needs.getByText("Weekly shop").click();
   await expect(avery.getByText("Flagged by Casey")).toBeVisible();
-  await expect(avery.getByText("Was the farmers market shared?").first()).toBeVisible();
-  await avery.getByLabel("Resolution note").fill("Yes, split");
+  await expect(avery.getByRole("region", { name: "Open Flag" }).getByText("Was the farmers market shared?")).toBeVisible();
+  await avery.getByLabel("Resolution Note").fill("Yes, split");
   await avery.getByRole("button", { name: "Resolve Flag" }).click();
   await expect(avery.getByText("Flagged by Casey")).toHaveCount(0);
 });
 
 test("a Note is added to the thread", async () => {
-  await avery.getByLabel("Add a note").fill("Checked with the receipt");
-  await avery.getByRole("button", { name: "Add note" }).click();
-  await expect(avery.getByRole("listitem").filter({ hasText: "Checked with the receipt" })).toBeVisible();
+  await avery.getByLabel("Add a Note").fill("Checked with the receipt");
+  await avery.getByRole("button", { name: "Add Note" }).click();
+  const added = avery.getByRole("listitem").filter({ hasText: "Checked with the receipt" });
+  await expect(added).toBeVisible();
+  // Its own buttons name it and are easy to hit.
+  for (const name of [/Edit Note “Checked with the receipt”/, /Delete Note “Checked with the receipt”/]) {
+    const box = (await added.getByRole("button", { name }).boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+  }
 });
 
 test("Activity searches and filters", async () => {
@@ -159,6 +185,9 @@ test("Activity searches and filters", async () => {
   await expect(avery.getByText("Electric bill")).toHaveCount(0);
   await expect(avery.getByText("Weekly shop").first()).toBeVisible();
   await avery.getByRole("searchbox", { name: "Search" }).fill("");
+  for (const chip of await avery.getByRole("group", { name: "Filter" }).getByRole("button").all()) expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const search = await avery.getByRole("searchbox", { name: "Search" }).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(search).toBeGreaterThanOrEqual(16); // under 16px, iOS zooms the page when it is focused
   await avery.getByRole("button", { name: "From agents" }).click();
   await expect(avery.getByText("Electric bill")).toBeVisible();
   await expect(avery.getByText("Weekly shop")).toHaveCount(0);
@@ -174,19 +203,34 @@ test("a Settlement is pre-filled with the Balance and brings it to square", asyn
   await expect(casey.getByText("All square")).toBeVisible();
 });
 
-test("at the largest text size nothing is cut off on Home, Activity, Entry detail, Add or Settings", async () => {
+test("at the largest text size nothing is cut off on Home, Activity, Entry detail, Add or Settings, and the tab bar stays one row", async () => {
+  seedDraft("Late receipt", 1000); // so the Home badge has a count to sit beside
+  await avery.reload();
   await tab(avery, "Settings").click();
   await avery.getByRole("radio", { name: "Largest" }).click();
   await expect(avery.locator("html")).toHaveAttribute("data-text-size", "3");
   await expectNothingCut(avery);
 
+  await expectTabBarOneRow(avery, true);
+
   await tab(avery, "Home").click();
   await expect(avery.getByText("Latest")).toBeVisible();
+  await expect(avery.getByText("Late receipt")).toBeVisible();
   await expectNothingCut(avery);
+  await expectTabBarOneRow(avery, true);
 
   await tab(avery, "Activity").click();
   await expect(avery.getByText("Weekly shop").first()).toBeVisible();
   await expectNothingCut(avery);
+  // The search placeholder is not cut off inside its box.
+  const room = await avery.getByRole("searchbox", { name: "Search" }).evaluate((el: HTMLInputElement) => {
+    const cs = getComputedStyle(el);
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - ctx.measureText(el.placeholder).width;
+  });
+  expect(room).toBeGreaterThanOrEqual(0);
+  await expectTabBarOneRow(avery, true);
 
   await avery.getByText("Weekly shop").first().click();
   await expect(avery.getByRole("heading", { name: "Weekly shop" })).toBeVisible();

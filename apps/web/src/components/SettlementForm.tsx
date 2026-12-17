@@ -1,13 +1,14 @@
-import { formatCents, parseDollars, SETTLEMENT_METHODS, type HouseholdWithCategories } from "@hl/shared";
+import { formatCents, parseDollars, SETTLEMENT_METHODS, type HouseholdWithCategories, type SettlementMethod } from "@hl/shared";
 import { useState } from "react";
+import type { SettlementValues } from "../lib/entry-values";
+import { settlementPayee, type SettlementStart } from "../lib/settlement";
 
-export interface SettlementValues { date: string; amountCents: number; payerPartyId: string; payeePartyId: string; method: (typeof SETTLEMENT_METHODS)[number] }
+/** Where the form starts: a new Settlement from the Balance, or an existing one with its own date and method (none included). */
+export interface SettlementInitial extends SettlementStart { date: string; method: SettlementMethod | null }
 
 interface Props {
   household: HouseholdWithCategories;
-  /** Starting point: the full Balance and its direction (none when square). */
-  initial: { fromPartyId: string; toPartyId: string; cents: number | null };
-  today: string;
+  initial: SettlementInitial;
   submitLabel: string;
   error?: string | undefined;
   onSubmit: (values: SettlementValues) => Promise<unknown>;
@@ -15,18 +16,22 @@ interface Props {
 
 const METHOD_LABELS = { venmo: "Venmo", zelle: "Zelle", cash: "Cash", other: "Other" } as const;
 
-export function SettlementForm({ household, initial, today, submitLabel, error, onSubmit }: Props) {
+export function SettlementForm({ household, initial, submitLabel, error, onSubmit }: Props) {
   const [from, setFrom] = useState(initial.fromPartyId);
   const [amount, setAmount] = useState(initial.cents ? formatCents(initial.cents).slice(1).replace(/,/g, "") : "");
-  const [method, setMethod] = useState<SettlementValues["method"]>("venmo");
-  const [date, setDate] = useState(today);
+  const [method, setMethod] = useState<SettlementMethod | "">(initial.method ?? "");
+  const [date, setDate] = useState(initial.date);
   const [busy, setBusy] = useState(false);
-  // With two Parties the other one is the payee; with more, the Balance's own counterpart until the sender changes.
-  const to = from === initial.fromPartyId ? initial.toPartyId : household.parties.find((p) => p.id !== from)!.id;
+  const to = settlementPayee(household.parties.map((p) => p.id), from, initial);
   const cents = parseDollars(amount);
   const name = (id: string) => household.parties.find((p) => p.id === id)?.name ?? "Someone";
+  const submit = () => {
+    if (!cents) return;
+    setBusy(true);
+    void onSubmit({ date, amountCents: cents, payerPartyId: from, payeePartyId: to, method: method || null }).finally(() => setBusy(false));
+  };
   return (
-    <form className="form" onSubmit={(e) => (e.preventDefault(), cents && (setBusy(true), onSubmit({ date, amountCents: cents, payerPartyId: from, payeePartyId: to, method }).finally(() => setBusy(false))))}>
+    <form className="form" onSubmit={(e) => (e.preventDefault(), submit())}>
       <p className="mute small">Enter what was actually sent. Partial is fine.</p>
       <label className="field">From
         <select value={from} onChange={(e) => setFrom(e.target.value)}>
@@ -36,7 +41,8 @@ export function SettlementForm({ household, initial, today, submitLabel, error, 
       <p className="mute">to {name(to)}</p>
       <label className="field">Amount sent<input inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
       <label className="field">Via
-        <select value={method} onChange={(e) => setMethod(e.target.value as SettlementValues["method"])}>
+        <select value={method} onChange={(e) => setMethod(e.target.value as SettlementMethod | "")}>
+          <option value="">Not specified</option>
           {SETTLEMENT_METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
         </select>
       </label>

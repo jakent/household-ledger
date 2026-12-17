@@ -21,6 +21,9 @@ function Root() {
 
 const root = createRootRoute({ component: Root, notFoundComponent: () => <Navigate to="/" replace /> });
 const route = <P extends string>(path: P, component: () => React.ReactNode) => createRoute({ getParentRoute: () => root, path, component });
+// A page about one Entry starts clean for each Entry: nothing typed, armed or shown for the last one carries over.
+const entryRoute = <P extends string>(path: P, component: () => React.ReactNode) =>
+  createRoute({ getParentRoute: () => root, path, component, remountDeps: ({ params }) => params });
 
 const activity = createRoute({
   getParentRoute: () => root, path: "/activity", component: Activity,
@@ -38,8 +41,8 @@ const tree = root.addChildren([
   route("/", Home),
   activity,
   add,
-  route("/entries/$entryId", EntryDetail),
-  route("/entries/$entryId/edit", EditEntry),
+  entryRoute("/entries/$entryId", EntryDetail),
+  entryRoute("/entries/$entryId/edit", EditEntry),
   route("/schedules", Schedules),
   route("/settings", Settings),
 ]);
@@ -50,4 +53,11 @@ export function makeRouter(history?: RouterHistory) {
 
 declare module "@tanstack/react-router" {
   interface Register { router: ReturnType<typeof makeRouter> }
+}
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /** A first Note an Expense was added with that the server refused: the Expense page shows it, ready to send again. */
+    failedNote?: { body: string; message: string };
+  }
 }

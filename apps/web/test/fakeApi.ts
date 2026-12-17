@@ -58,8 +58,8 @@ export class FakeLedger {
   recoveryLinks: RecoveryLink[] = [];
   loggedOut = false;
   calls: Call[] = [];
-  /** Per-route overrides: return a Response to take over, or undefined to fall through to the default. */
-  overrides: ((c: Call) => Response | undefined)[] = [];
+  /** Per-route overrides: return a Response (or a promise of one) to take over, or undefined to fall through to the default. */
+  overrides: ((c: Call) => Response | Promise<Response> | undefined)[] = [];
 
   get household(): HouseholdWithCategories {
     return {
@@ -82,7 +82,7 @@ export class FakeLedger {
     return this.calls.filter((c) => c.method === method && c.path === path);
   }
 
-  private json(body: unknown, status = 200) {
+  json(body: unknown, status = 200) {
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   }
   error(status: number, code: string, message = code, details: Record<string, unknown> = {}) {
@@ -227,4 +227,11 @@ export class FakeLedger {
     }
     return this.error(404, "not_found", `Unhandled ${m} ${p}`);
   }
+}
+
+/** A promise a test opens when it wants a held request to go on. */
+export function gate() {
+  let open!: () => void;
+  const promise = new Promise<void>((resolve) => (open = resolve));
+  return { promise, open };
 }
