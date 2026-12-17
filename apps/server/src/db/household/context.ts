@@ -149,8 +149,16 @@ export function assertDueDateOfSchedule(schedule: typeof t.schedule.$inferSelect
   }
 }
 
+/** `source_import` is the import's alone: no other channel may write it. */
+export function refuseSourceImportUnlessImport(ctx: Ctx, input: { sourceImport?: unknown }) {
+  if (ctx.actor.channel !== "import" && input.sourceImport !== undefined) {
+    throw new LedgerError("invalid_input", "Only the import may set sourceImport.", { fields: ["sourceImport"] });
+  }
+}
+
 /** A Person's own entries have no Source (GLOSSARY): the UI may not write these, whatever adapter it comes through. */
-export function refuseSourceFromUi(ctx: Ctx, input: { sourceChat?: unknown; ynabTransactionId?: unknown; duplicateReason?: unknown }) {
+export function refuseSourceFromUi(ctx: Ctx, input: { sourceChat?: unknown; ynabTransactionId?: unknown; duplicateReason?: unknown; sourceImport?: unknown }) {
+  refuseSourceImportUnlessImport(ctx, input);
   if (ctx.actor.channel !== "ui") return;
   const given = (["sourceChat", "ynabTransactionId", "duplicateReason"] as const).filter((k) => input[k] !== undefined);
   if (given.length) throw new LedgerError("invalid_input", `An Entry written by a Person has no Source: ${given.join(", ")} not allowed.`, { fields: given });

@@ -4,6 +4,7 @@ import type { Config } from "./config";
 import { createHousehold, householdExists } from "./db/bootstrap";
 import type { Db } from "./db/client";
 import { LedgerError } from "./errors";
+import { importSplitwise, undoImport } from "./import/run";
 
 export interface OperatorDeps {
   db: Db;
@@ -14,7 +15,9 @@ export interface OperatorDeps {
 const USAGE = `Usage:
   operator create-household --name <name> --time-zone <IANA zone> --party <name> --party <name>
   operator recovery-link <person-id>
-  operator deactivate <person-id>`;
+  operator deactivate <person-id>
+  operator import-splitwise <export.csv> --map <mapping.json> [--commit]
+  operator undo-import`;
 
 const bad = (message: string) => new LedgerError("invalid_input", `${message}\n${USAGE}`);
 
@@ -47,6 +50,14 @@ export function runOperator(argv: string[], { db, config, now = Date.now }: Oper
       auth().accounts.deactivate(personId);
       return `Deactivated ${personId}: sessions, passkeys and agent tokens revoked.`;
     }
+    case "import-splitwise": {
+      const { values, positionals } = parseArgs({ args: rest, options: { map: { type: "string" }, commit: { type: "boolean" } }, allowPositionals: true, strict: true });
+      if (positionals.length !== 1) throw bad("One export.csv path is required.");
+      if (!values.map) throw bad("--map <mapping.json> is required.");
+      return importSplitwise(db, { csvPath: positionals[0]!, mappingPath: values.map, commit: !!values.commit });
+    }
+    case "undo-import":
+      return undoImport(db);
     default:
       throw bad(command ? `Unknown command ${command}.` : "A command is required.");
   }

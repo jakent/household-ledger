@@ -33,6 +33,10 @@ export const ERROR_CODES = [
   "category_in_use",
   // Schedules (docs/spec/schedules.md)
   "invalid_due_date",
+  // The Splitwise import (docs/spec/import.md)
+  "already_imported",
+  "import_undo_refused",
+  "import_failed",
   // Added by auth (docs/spec/auth.md)
   "unauthenticated",
   "not_permitted",

@@ -21,9 +21,10 @@ describe("layers", () => {
     expect(declared).toEqual([]);
   });
 
-  it("History is only ever inserted: nothing updates or deletes it", () => {
-    const offenders = files(SRC).filter((f) => /\.(update|delete)\(\s*t\.history\b/.test(readFileSync(f, "utf8"))).map((f) => relative(SRC, f));
-    expect(offenders).toEqual([]);
+  it("History is only ever inserted: nothing updates it, and only the import's undo deletes it", () => {
+    const offenders = (re: RegExp) => files(SRC).filter((f) => re.test(readFileSync(f, "utf8"))).map((f) => relative(SRC, f));
+    expect(offenders(/\.update\(\s*t\.history\b/)).toEqual([]);
+    expect(offenders(/\.delete\(\s*t\.history\b/)).toEqual(["db/household/import.ts"]);
   });
 
   it("only db/household/history.ts writes History rows", () => {

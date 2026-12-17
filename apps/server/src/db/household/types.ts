@@ -33,6 +33,8 @@ interface SourceFields {
   sourceChat?: string;
   ynabTransactionId?: string;
   duplicateReason?: string;
+  /** The raw Splitwise row as JSON; only the import may set it. */
+  sourceImport?: string;
 }
 
 export type NewExpense = Omit<z.output<typeof NewExpenseBody>, "kind"> & SourceFields;

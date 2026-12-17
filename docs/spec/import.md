@@ -5,7 +5,15 @@ From [Splitwise CSV export](https://github.com/jakent/household-ledger/issues/2)
 ## Command
 `pnpm --filter server operator import-splitwise <export.csv> --map <mapping.json> [--commit]`, run against the server's database (locally, or in the container on the droplet).
 
-- `mapping.json`: `{ "people": { "<Splitwise column name>": "<party_id>" }, "categories": { "<Splitwise category>": "<category name>" } }`. Every Person column must be mapped; an unmapped one aborts. Unmapped categories go to no Category.
+- `mapping.json` (strict: unknown keys are refused):
+  ```json
+  {
+    "people": { "<Splitwise column name>": "<party id>" },
+    "persons": { "<Splitwise column name>": "<person id>" },
+    "categories": { "<Splitwise category>": "<Category name>" }
+  }
+  ```
+  `people` is required and every Person column of the export must be in it; an unmapped one aborts. `persons` is optional: it names the Household Person behind a column, so `paid_by_person_id` can be set. `categories` is optional; an unmapped Splitwise category goes to no Category, and a mapped name that is not a Category of the Household aborts (archived Categories are allowed).
 - Without `--commit` it is a dry run: it parses, builds every Entry, prints counts, skipped rows and the reconciliation, and writes nothing.
 
 ## Parsing
@@ -19,8 +27,16 @@ For each row, each Party's net = the sum of its People's columns, in cents.
 - All imported Entries: confirmed, channel `import`, no actor, `source_import` = the raw row as JSON, date = the row's date.
 - A description longer than `MAX_DESCRIPTION` (200) is cut to 199 characters plus `…`; the full text stays in `source_import`. The dry run lists every cut description. An empty description becomes the Splitwise category, or `Splitwise import` if that is empty too.
 
+## Built (M5)
+- `apps/server/src/import/csv.ts` (RFC 4180) and `splitwise.ts` (`planSplitwiseImport`, `renderReport`, the mapping schema) are pure: text and mapping in, a plan out. `import/run.ts` is the thin apply step; `db/household/import.ts` holds `importEntries` and `undoImport`, the only code that deletes History (`layers.test.ts` pins this).
+- The dry run runs every write inside the transaction and rolls it back, so it fails exactly where `--commit` would (Party, Person and Category checks, limits).
+- A Household Party that a row does not mention gets an `amount` rule of 0. A row with more than one paying Party, a Payment between other than two Parties, a row that does not sum to zero, a Cost below what the others owe, a bad date or amount, a Payment whose Cost differs from the paying Party's net (reported with its line), or a second `Total balance` row aborts the whole import. A blank person cell counts as 0.
+- `undo-import` also removes Notes and Flags a Person added to imported Entries. Any non-import Entry (deleted or not) refuses it.
+- Only the `import` channel may set `source_import`; other channels get `invalid_input`.
+- Errors: `already_imported`, `import_undo_refused`, `import_failed` (carries the report).
+
 ## Reconciliation
-The Balance derived from the imported Entries must equal, for each Party, the sum of its People's `Total balance` cells, to the cent. On a mismatch, or any parse error, nothing is written and the report shows the difference.
+The check runs on what was written: inside the write transaction (dry run and `--commit` alike), after the Entries are inserted, each Party's net is derived from the stored rows' Balance (the change the import made, so manual Entries already present do not disturb it) and compared to the `Total balance` cells; any difference rolls everything back, and the printed reconciliation is that result. The Balance derived from the imported Entries must equal, for each Party, the sum of its People's `Total balance` cells, to the cent. On a mismatch, or any parse error, nothing is written and the report shows the difference.
 
 ## All or nothing, once
 `--commit` writes everything in one transaction. It is refused if any Entry with channel `import` already exists. `operator undo-import` hard-deletes every `import` Entry (and its Shares and History) in one transaction, refused once any non-import Entry exists, so it is for rehearsals before go-live only.

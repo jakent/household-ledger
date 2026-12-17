@@ -169,7 +169,7 @@ export function insertExpense(tx: Tx, ctx: Ctx, input: NewExpense): EntryView {
       paidByPersonId: input.paidByPersonId ?? null, date: input.date, amountCents: input.amountCents,
       description: input.description ?? "", categoryId: input.categoryId ?? null, scheduleId: input.scheduleId ?? null,
       dueDate: input.dueDate ?? null, sourceChat: input.sourceChat ?? null, ynabTransactionId: ynab,
-      duplicateReason: reason, ...fields,
+      duplicateReason: reason, sourceImport: input.sourceImport ?? null, ...fields,
     }).run();
     insertShares(tx, id, shareRows(input.payerPartyId, rules, owed));
     const after = loadEntryView(tx, ctx, id);
@@ -177,33 +177,35 @@ export function insertExpense(tx: Tx, ctx: Ctx, input: NewExpense): EntryView {
     return after;
 }
 
+/** Writes a Settlement and its History inside the caller's transaction (see `insertExpense`). */
+export function insertSettlement(tx: Tx, ctx: Ctx, input: NewSettlement): EntryView {
+  refuseSourceFromUi(ctx, input);
+  assertAmount(input.amountCents);
+  assertText(input.description, MAX_DESCRIPTION, "A description");
+  assertDate(input.date);
+  assertMethod(input.method);
+  requireParty(tx, ctx, input.payerPartyId);
+  requireParty(tx, ctx, input.payeePartyId);
+  if (input.payerPartyId === input.payeePartyId) throw new LedgerError("invalid_input", "A Settlement is between two different Parties.");
+  const ynab = ynabId(input.ynabTransactionId);
+  const reason = applyYnabRule(tx, ctx, ynab, input.duplicateReason);
+  const id = ctx.newId();
+  const fields = creationFields(ctx);
+  tx.insert(t.entry).values({
+    id, householdId: ctx.householdId, kind: "settlement", payerPartyId: input.payerPartyId, payeePartyId: input.payeePartyId,
+    date: input.date, amountCents: input.amountCents, description: input.description ?? "",
+    settlementMethod: input.method ?? null, sourceChat: input.sourceChat ?? null,
+    ynabTransactionId: ynab, duplicateReason: reason, sourceImport: input.sourceImport ?? null, ...fields,
+  }).run();
+  const after = loadEntryView(tx, ctx, id);
+  recordHistory(tx, ctx, { subjectKind: "entry", subjectId: id, action: "create", before: null, after, reason, at: fields.createdAt });
+  return after;
+}
+
 export const entries = {
   createExpense: (ctx: Ctx, input: NewExpense): EntryView => inTransaction(ctx, (tx) => insertExpense(tx, ctx, input)),
 
-  createSettlement: (ctx: Ctx, input: NewSettlement): EntryView =>
-    inTransaction(ctx, (tx) => {
-      refuseSourceFromUi(ctx, input);
-      assertAmount(input.amountCents);
-      assertText(input.description, MAX_DESCRIPTION, "A description");
-      assertDate(input.date);
-      assertMethod(input.method);
-      requireParty(tx, ctx, input.payerPartyId);
-      requireParty(tx, ctx, input.payeePartyId);
-      if (input.payerPartyId === input.payeePartyId) throw new LedgerError("invalid_input", "A Settlement is between two different Parties.");
-      const ynab = ynabId(input.ynabTransactionId);
-      const reason = applyYnabRule(tx, ctx, ynab, input.duplicateReason);
-      const id = ctx.newId();
-      const fields = creationFields(ctx);
-      tx.insert(t.entry).values({
-        id, householdId: ctx.householdId, kind: "settlement", payerPartyId: input.payerPartyId, payeePartyId: input.payeePartyId,
-        date: input.date, amountCents: input.amountCents, description: input.description ?? "",
-        settlementMethod: input.method ?? null, sourceChat: input.sourceChat ?? null,
-        ynabTransactionId: ynab, duplicateReason: reason, ...fields,
-      }).run();
-      const after = loadEntryView(tx, ctx, id);
-      recordHistory(tx, ctx, { subjectKind: "entry", subjectId: id, action: "create", before: null, after, reason, at: fields.createdAt });
-      return after;
-    }),
+  createSettlement: (ctx: Ctx, input: NewSettlement): EntryView => inTransaction(ctx, (tx) => insertSettlement(tx, ctx, input)),
 
   getEntry: (ctx: Ctx, id: string): EntryDetail =>
     inTransaction(ctx, (tx) => {

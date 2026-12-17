@@ -9,11 +9,13 @@ import * as t from "../schema";
 import { assertActorShape, requirePerson, inTransaction, type Ctx } from "./context";
 import { entries } from "./entries";
 import { schedules } from "./schedules";
+import { imports, type ImportItem } from "./import";
 import { flags, notes } from "./notes-flags";
 import type { Actor, BalanceOptions, CategoryListOptions, CategoryPatch, DraftPatch, EntryPatch, NewCategory, NewExpense, NewSchedule, NewSettlement, SchedulePatch, SearchQuery } from "./types";
 
 export type * from "./types";
 export { postDue } from "./posting";
+export type { ImportItem } from "./import";
 export type { PostDueOptions, PostDueResult, PostedDue, FailedDue } from "./posting";
 
 // Shared by every HouseholdDb so ids sort in write order even across instances.
@@ -80,6 +82,10 @@ export function householdDb(db: Db, householdId: string, actor: Actor, opts: Hou
     getSchedule: (id: string) => schedules.get(ctx, id),
     scheduleDescription: (id: string) => schedules.description(ctx, id),
     listSchedules: () => schedules.list(ctx),
+    /** The Splitwise import (import actor only): everything or nothing, once; `dryRun` writes, checks, then rolls back. */
+    importEntries: (items: ImportItem[], opts?: { dryRun?: boolean; expectedNets?: Record<string, number> }) => imports.importEntries(ctx, items, opts),
+    /** Hard-deletes every imported Entry with its Shares, Notes, Flags and History; refused once a non-import Entry exists. */
+    undoImport: () => imports.undoImport(ctx),
   };
 }
 
