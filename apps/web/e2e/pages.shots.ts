@@ -34,7 +34,12 @@ test("screenshots", async ({ browser, baseURL }) => {
     const e = await (await page.request.post("/api/entries", { headers: origin, data: { kind: "expense", date: today, description, amountCents, payerPartyId: parties[0]!.id, categoryId: category.id } })).json();
     first ||= e.id;
   }
-  const pages: [string, string][] = [["home", "/"], ["activity", "/activity"], ["entry", `/entries/${first}`], ["add", "/add"], ["settlement", "/add?kind=settlement"], ["settings", "/settings"]];
+  // A repayment Schedule a quarter paid, so its progress shows on Home, Schedules and its detail.
+  const d = new Date();
+  const nextDue = new Date(d.getFullYear(), d.getMonth() + (d.getDate() > 10 ? 1 : 0), 10).toLocaleDateString("en-CA");
+  const roof = await (await page.request.post("/api/schedules", { headers: origin, data: { description: "Roof repayment", amountCents: 25000, payerPartyId: parties[0]!.id, categoryId: category.id, dayOfMonth: 10, firstDueDate: nextDue, end: { kind: "total", totalCents: 100000 } } })).json();
+  await page.request.post("/api/entries", { headers: origin, data: { kind: "expense", date: today, description: "Roof repayment", amountCents: 25000, payerPartyId: parties[0]!.id, categoryId: category.id, scheduleId: roof.id, dueDate: nextDue } });
+  const pages: [string, string][] = [["home", "/"], ["activity", "/activity"], ["entry", `/entries/${first}`], ["add", "/add"], ["settlement", "/add?kind=settlement"], ["schedules", "/schedules"], ["schedule", `/schedules/${roof.id}`], ["settings", "/settings"]];
   for (const [size, step] of [["default", 0], ["largest", 3]] as const) {
     await page.request.patch("/api/me/preferences", { headers: origin, data: { textSize: step } });
     for (const [name, path] of pages) {

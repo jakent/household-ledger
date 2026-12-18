@@ -6,7 +6,7 @@ const css = readFileSync(resolve(import.meta.dirname, "../src/global.css"), "utf
 
 /** The declaration of `property` in the rule whose selector is exactly `selector`. */
 function declared(selector: string, property: string): string {
-  const esc = selector.replace(/[.[\]"=]/g, "\\$&");
+  const esc = selector.replace(/[.[\]"=()]/g, "\\$&");
   for (const rule of css.matchAll(new RegExp(`(?:^|[}\\s])${esc}\\s*\\{([^}]*)\\}`, "gm"))) {
     const m = new RegExp(`(?:^|;|\\s)${property}:\\s*([^;]+)`).exec(rule[1]!);
     if (m) return m[1]!.trim();
@@ -65,5 +65,24 @@ describe("long titles", () => {
     expect(declared(".title-row > .grow", "flex")).toBe("1 1 calc(12 * var(--rem))");
     expect(declared(".title-row > .grow", "overflow-wrap")).toBe("break-word");
     expect(declared(".entry-title", "overflow-wrap")).toBe("break-word");
+  });
+});
+
+describe("links", () => {
+  const color = (name: string, scope = ":root") => declared(scope, `--${name}`);
+
+  it("read as links without an underline: semibold, and the link colour at least 3:1 against the text around them", () => {
+    expect(declared("a:not([class]), .link", "text-decoration")).toBe("none");
+    expect(declared("a:not([class]), .link", "font-weight")).toBe("600");
+    expect(contrast(color("us"), color("ink"))).toBeGreaterThanOrEqual(3);
+    expect(contrast(color("us"), "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("are underlined again in higher contrast, where the link colour is too close to the text", () => {
+    expect(declared('html[data-contrast="true"] a:not([class]), html[data-contrast="true"] .link', "text-decoration")).toBe("underline");
+  });
+
+  it("are tall enough to tap where they stand alone: Back and the links under a list", () => {
+    expect(declared(".back, .more a", "min-height")).toBe("44px");
   });
 });

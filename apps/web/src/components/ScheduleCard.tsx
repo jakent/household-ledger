@@ -12,7 +12,7 @@ export function ScheduleProgress({ schedule }: { schedule: ScheduleView }) {
   if (p.kind === "date") return <>{paid}<p className="entry-meta">Ends {fullDate(p.endDate)}</p></>;
   return (
     <>
-      <p className="entry-meta">{money(p.paidCents)} paid · {money(p.leftCents)} left</p>
+      <p className="entry-meta">{money(p.paidCents)} of {money(p.totalCents)} · {money(p.leftCents)} left</p>
       <div className="bar" role="progressbar" aria-label="Paid so far" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p.fraction * 100)}>
         <div className="bar-fill" style={{ width: `${p.fraction * 100}%` }} />
       </div>
