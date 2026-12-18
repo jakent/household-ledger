@@ -187,7 +187,9 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
       await next();
     });
     app.use("/assets/*", serveStatic({ root: relative(process.cwd(), root), onFound: (_p, c) => void c.header("Cache-Control", "public, max-age=31536000, immutable") }));
-    app.use("*", serveStatic({ root: relative(process.cwd(), root) }));
+    // Everything else (index.html at /, the manifest, the icons) keeps its name across releases: the browser must check it
+    // every time, or a home screen app keeps opening the old index.html and with it the old release.
+    app.use("*", serveStatic({ root: relative(process.cwd(), root), onFound: (_p, c) => void c.header("Cache-Control", "no-cache") }));
     app.get("*", (c) => {
       c.header("Cache-Control", "no-cache");
       return c.html(indexHtml);

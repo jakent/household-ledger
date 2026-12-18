@@ -67,6 +67,7 @@ describe("the web app", () => {
     mkdirSync(join(dist, "assets"));
     writeFileSync(join(dist, "index.html"), "<!doctype html><title>Ledger</title>");
     writeFileSync(join(dist, "assets", "app.js"), "console.log(1)");
+    writeFileSync(join(dist, "manifest.webmanifest"), "{}");
     return makeTestApp({ WEB_DIST: dist });
   }
 
@@ -80,6 +81,21 @@ describe("the web app", () => {
     expect(deep.status).toBe(200);
     expect(await deep.text()).toContain("<title>Ledger</title>");
     expect((await app.request("/join#token=abc")).status).toBe(200);
+  });
+
+  it("makes the browser check for a new release every time it opens the app: index.html at / too, which is where the home screen app starts", async () => {
+    const { app } = withWeb();
+    for (const path of ["/", "/index.html", "/activity", "/join"]) {
+      const res = await app.request(path);
+      expect(await res.text(), path).toContain("<title>Ledger</title>");
+      expect(res.headers.get("cache-control"), path).toBe("no-cache");
+    }
+  });
+
+  it("makes the browser check the manifest and icons too, so a changed name or icon is picked up; only hashed assets are kept for good", async () => {
+    const { app } = withWeb();
+    expect((await app.request("/manifest.webmanifest")).headers.get("cache-control")).toBe("no-cache");
+    expect((await app.request("/assets/app.js")).headers.get("cache-control")).toMatch(/immutable/);
   });
 
   it("does not let the fallback swallow the API or health check", async () => {
