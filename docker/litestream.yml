@@ -16,6 +16,11 @@
 l0-retention: 1h
 l0-retention-check-interval: 1h
 
+# Prometheus metrics (database and WAL size, sync errors) for the host's
+# collector, which scrapes :9090/metrics on the compose network. Not published
+# outside it; they carry the database's path and sizes, no data.
+addr: ":9090"
+
 dbs:
   - path: ${DATABASE_PATH}
     replica:

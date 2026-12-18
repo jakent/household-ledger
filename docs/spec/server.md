@@ -56,6 +56,7 @@ The host runs a Grafana stack: a collector (Alloy) takes every container's stdou
 
 - **Logs**: one line per request, as before (method, path, status, timing), ending ` trace=<id>` when tracing is on, so a line links to its trace. Still no tokens, bodies or query strings.
 - **Traces** (`src/telemetry.ts`), on only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the collector's OTLP/HTTP address). A span per request continues the reverse proxy's `traceparent` and is named by method and **route pattern** (`GET /api/entries/:id`), never the path as sent; inside it, a span per SQLite statement with its SQL (Drizzle sends values as parameters, so the text holds `?`, never an amount or a description) and a span per MCP tool call named for the tool, without arguments or results. A failure names only the error's kind. `/healthz` isn't traced. `test/telemetry.test.ts` checks no query string, token, id from the path or written value reaches a span; the collector strips query strings again before storing.
+- **Metrics**: Litestream serves its own on `:9090/metrics` (`addr` in `docker/litestream.yml`: database and WAL size, syncs and sync errors), scraped by the collector on the compose network; memory and CPU are measured outside the container.
 
 ## Go-live checklist
 Nothing here is done by the build. Steps marked **you** need a person with access; the rest can be done by an agent once told to.
