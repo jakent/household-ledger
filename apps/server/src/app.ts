@@ -3,7 +3,9 @@ import { join, relative, resolve } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { compress } from "hono/compress";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { etag } from "hono/etag";
 import { LoginVerify, RegisterOptions, RegisterVerify, type MeView } from "@hl/shared";
 import { createAuth, type Identity } from "./auth";
 import type { Config } from "./config";
@@ -186,6 +188,11 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
       if (path.split("/").some((seg) => seg.startsWith("."))) return c.json({ code: "not_found", message: "No such file.", details: {} }, 404);
       await next();
     });
+    // Compressed for a browser that accepts it (the code is the one big download, once a release).
+    app.use("*", compress());
+    // Everything but the hashed assets carries an ETag, so the check every launch makes is a 304 with no body until a new build.
+    const tagged = etag();
+    app.use("*", (c, next) => (c.req.path.startsWith("/assets/") ? next() : tagged(c, next)));
     app.use("/assets/*", serveStatic({ root: relative(process.cwd(), root), onFound: (_p, c) => void c.header("Cache-Control", "public, max-age=31536000, immutable") }));
     // Everything else (index.html at /, the manifest, the icons) keeps its name across releases: the browser must check it
     // every time, or a home screen app keeps opening the old index.html and with it the old release.
