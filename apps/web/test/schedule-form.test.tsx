@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeLedger, HILLTOP, RIVERSIDE, schedule } from "./fakeApi";
 import { renderApp } from "./render";
@@ -20,6 +20,24 @@ describe("New Schedule", () => {
     await waitFor(() => expect(ledger.called("POST", "/api/schedules")).toHaveLength(1));
     expect(ledger.called("POST", "/api/schedules")[0]!.body).toEqual({ description: "Internet", amountCents: 8000, payerPartyId: RIVERSIDE, categoryId: "cat-groceries", dayOfMonth: 10, firstDueDate: "2027-01-10" });
     expect(await screen.findByRole("heading", { name: "Internet" })).toBeInTheDocument();
+  });
+
+  it("says to choose a Category until one is chosen", async () => {
+    const { user } = renderApp("/schedules/new");
+    expect(await screen.findByText("Choose a Category.")).toBeInTheDocument();
+    expect(screen.queryByText(/Add a Category in Settings first/)).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Category"), "Groceries");
+    expect(screen.queryByText("Choose a Category.")).toBeNull();
+  });
+
+  it("points to Settings when the Household has no Categories", async () => {
+    const ledger = new FakeLedger();
+    ledger.categories = [];
+    renderApp("/schedules/new", ledger);
+    const line = await screen.findByText(/Add a Category in/);
+    expect(line).toHaveTextContent("Add a Category in Settings first.");
+    expect(within(line).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+    expect(screen.queryByText("Choose a Category.")).toBeNull();
   });
 
   it("will not create one whose first Due date is not on its day", async () => {

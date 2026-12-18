@@ -9,11 +9,12 @@ export type ScheduleState = "active" | "paused" | "ended";
 
 export const scheduleState = (s: Pick<ScheduleView, "ended" | "pausedAt">): ScheduleState => (s.ended ? "ended" : s.pausedAt ? "paused" : "active");
 
+/** Every kind carries what is paid so far (confirmed Expenses linked, imported history included). */
 export type Progress =
-  | { kind: "none" }
+  | { kind: "none"; paidCents: number }
   | { kind: "total"; paidCents: number; leftCents: number; totalCents: number; fraction: number }
-  | { kind: "count"; postingsLeft: number }
-  | { kind: "date"; endDate: string };
+  | { kind: "count"; paidCents: number; postingsLeft: number }
+  | { kind: "date"; paidCents: number; endDate: string };
 
 export function scheduleProgress(s: ScheduleView): Progress {
   const r = s.remaining;
@@ -21,10 +22,13 @@ export function scheduleProgress(s: ScheduleView): Progress {
     const fraction = Math.min(1, s.paidSoFarCents / s.end.totalCents);
     return { kind: "total", paidCents: s.paidSoFarCents, leftCents: r.amountCents, totalCents: s.end.totalCents, fraction };
   }
-  if (r.kind === "count") return { kind: "count", postingsLeft: r.postings };
-  if (r.kind === "date") return { kind: "date", endDate: r.endDate };
-  return { kind: "none" };
+  if (r.kind === "count") return { kind: "count", paidCents: s.paidSoFarCents, postingsLeft: r.postings };
+  if (r.kind === "date") return { kind: "date", paidCents: s.paidSoFarCents, endDate: r.endDate };
+  return { kind: "none", paidCents: s.paidSoFarCents };
 }
+
+/** The server lists a Schedule's linked Expenses oldest first; the page shows the newest first. */
+export const linkedNewestFirst = <T,>(expenses: readonly T[]): T[] => [...expenses].reverse();
 
 /** "Hilltop owes Riverside $15.00" for the next posting's amount (the full amount when none is next). */
 export function whoOwes(s: ScheduleView, partyIds: readonly string[], nameOf: (partyId: string) => string): string {

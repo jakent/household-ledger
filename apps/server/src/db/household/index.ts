@@ -15,7 +15,7 @@ import type { Actor, BalanceOptions, CategoryListOptions, CategoryPatch, DraftPa
 
 export type * from "./types";
 export { postDue } from "./posting";
-export type { ImportItem } from "./import";
+export type { ImportItem, LinkImportedResult } from "./import";
 export type { PostDueOptions, PostDueResult, PostedDue, FailedDue } from "./posting";
 
 // Shared by every HouseholdDb so ids sort in write order even across instances.
@@ -84,6 +84,8 @@ export function householdDb(db: Db, householdId: string, actor: Actor, opts: Hou
     listSchedules: () => schedules.list(ctx),
     /** The Splitwise import (import actor only): everything or nothing, once; `dryRun` writes, checks, then rolls back. */
     importEntries: (items: ImportItem[], opts?: { dryRun?: boolean; expectedNets?: Record<string, number> }) => imports.importEntries(ctx, items, opts),
+    /** Links imported Expenses whose description contains the text to a Schedule, without a Due date (import actor only); `dryRun` writes nothing. */
+    linkImportedToSchedule: (scheduleId: string, text: string, opts?: { dryRun?: boolean }) => imports.linkImportedToSchedule(ctx, scheduleId, text, opts),
     /** Hard-deletes every imported Entry with its Shares, Notes, Flags and History; refused once a non-import Entry exists. */
     undoImport: () => imports.undoImport(ctx),
   };

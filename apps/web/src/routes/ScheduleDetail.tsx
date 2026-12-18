@@ -8,9 +8,9 @@ import { BackLink } from "../components/BackLink";
 import { HistoryList } from "../components/HistoryList";
 import { PageHeading } from "../components/PageHeading";
 import { ScheduleProgress } from "../components/ScheduleCard";
-import { money, shortDate } from "../lib/format";
+import { fullDate, money, shortDate } from "../lib/format";
 import { makeLabels } from "../lib/labels";
-import { dueRows, scheduleState, whoOwes } from "../lib/schedules";
+import { dueRows, linkedNewestFirst, scheduleState, whoOwes } from "../lib/schedules";
 import { todayIn } from "../lib/today";
 
 const route = getRouteApi("/schedules/$scheduleId");
@@ -66,10 +66,10 @@ export function ScheduleDetailPage() {
         <h2 id="exp-h" className="section-h">Expenses</h2>
         {s.expenses.length === 0 ? <p className="pad tight mute">None yet.</p> : (
           <ul className="thread">
-            {s.expenses.map((e) => (
+            {linkedNewestFirst(s.expenses).map((e) => (
               <li key={e.id} className="note">
                 <Link to="/entries/$entryId" params={{ entryId: e.id }}>{e.description || "Expense"}</Link>{" "}
-                <span className="mute">· {shortDate(e.date)} · {money(e.amountCents)}</span>{e.status === "draft" && <> <span className="pill draft">Draft</span></>}
+                <span className="mute">· {fullDate(e.date)} · {money(e.amountCents)}</span>{e.status === "draft" && <> <span className="pill draft">Draft</span></>}
               </li>
             ))}
           </ul>

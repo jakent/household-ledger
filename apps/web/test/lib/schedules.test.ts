@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comingUp, dueDateOptions, scheduleProgress, scheduleState, whoOwes } from "../../src/lib/schedules";
+import { comingUp, linkedNewestFirst, dueDateOptions, scheduleProgress, scheduleState, whoOwes } from "../../src/lib/schedules";
 import { HILLTOP, RIVERSIDE, schedule } from "../fakeApi";
 
 const name = (id: string) => (id === HILLTOP ? "Hilltop" : "Riverside");
@@ -14,7 +14,7 @@ describe("scheduleState", () => {
 
 describe("scheduleProgress", () => {
   it("is nothing without an end", () => {
-    expect(scheduleProgress(schedule({ id: "a" }))).toEqual({ kind: "none" });
+    expect(scheduleProgress(schedule({ id: "a" }))).toEqual({ kind: "none", paidCents: 0 });
   });
   it("for a total gives paid, left and the filled fraction", () => {
     const s = schedule({ id: "a", end: { kind: "total", totalCents: 100000 }, paidSoFarCents: 25000, remaining: { kind: "total", amountCents: 75000, postings: 3 } });
@@ -25,10 +25,25 @@ describe("scheduleProgress", () => {
     expect(scheduleProgress(s)).toMatchObject({ fraction: 1, leftCents: 0 });
   });
   it("for a count gives the postings left", () => {
-    expect(scheduleProgress(schedule({ id: "a", end: { kind: "count", count: 6 }, remaining: { kind: "count", postings: 4 } }))).toEqual({ kind: "count", postingsLeft: 4 });
+    expect(scheduleProgress(schedule({ id: "a", end: { kind: "count", count: 6 }, remaining: { kind: "count", postings: 4 } }))).toEqual({ kind: "count", postingsLeft: 4, paidCents: 0 });
   });
   it("for a date gives the end date", () => {
-    expect(scheduleProgress(schedule({ id: "a", end: { kind: "date", date: "2027-06-10" }, remaining: { kind: "date", endDate: "2027-06-10" } }))).toEqual({ kind: "date", endDate: "2027-06-10" });
+    expect(scheduleProgress(schedule({ id: "a", end: { kind: "date", date: "2027-06-10" }, remaining: { kind: "date", endDate: "2027-06-10" } }))).toEqual({ kind: "date", endDate: "2027-06-10", paidCents: 0 });
+  });
+});
+
+describe("paid so far", () => {
+  it("is carried by every kind of progress", () => {
+    expect(scheduleProgress(schedule({ id: "a", paidSoFarCents: 12345 }))).toEqual({ kind: "none", paidCents: 12345 });
+    expect(scheduleProgress(schedule({ id: "a", paidSoFarCents: 500, end: { kind: "count", count: 6 }, remaining: { kind: "count", postings: 4 } }))).toMatchObject({ paidCents: 500 });
+  });
+});
+
+describe("linkedNewestFirst", () => {
+  it("reverses the server's oldest-first list without changing it", () => {
+    const list = [{ id: "a" }, { id: "b" }, { id: "c" }];
+    expect(linkedNewestFirst(list).map((e) => e.id)).toEqual(["c", "b", "a"]);
+    expect(list.map((e) => e.id)).toEqual(["a", "b", "c"]);
   });
 });
 

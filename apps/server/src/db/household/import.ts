@@ -1,9 +1,9 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { TransactionRollbackError } from "drizzle-orm";
 import { LedgerError } from "../../errors";
 import * as t from "../schema";
-import { householdPartyIds, inTransaction, type Ctx, type Tx } from "./context";
-import { insertExpense, insertSettlement } from "./entries";
+import { householdPartyIds, inTransaction, requireSchedule, type Ctx, type Tx } from "./context";
+import { entries, insertExpense, insertSettlement } from "./entries";
 import { getBalance } from "./balance";
 import type { NewExpense, NewSettlement } from "./types";
 
@@ -16,6 +16,17 @@ const requireImporter = (ctx: Ctx) => {
 
 const importedIds = (tx: Tx, ctx: Ctx) =>
   tx.select({ id: t.entry.id }).from(t.entry).where(and(eq(t.entry.householdId, ctx.householdId), eq(t.entry.createdChannel, "import"))).all().map((r) => r.id);
+
+/** What `linkImportedToSchedule` found (and, unless a dry run, linked). */
+export interface LinkImportedResult {
+  /** Imported Expenses matching the text that were not yet linked: what was (or would be) linked. */
+  matched: number;
+  /** Matching imported Expenses already linked to a Schedule, left alone. */
+  alreadyLinked: number;
+  totalCents: number;
+  firstDate: string | null;
+  lastDate: string | null;
+}
 
 /**
  * The Splitwise import (docs/spec/import.md): once only, all or nothing. `dryRun` does every write and check, reports the
@@ -60,6 +71,33 @@ export const imports = {
       if (!(e instanceof TransactionRollbackError)) throw e;
     }
     return result!;
+  },
+
+  /**
+   * Links imported Expenses whose description contains `text` (case-insensitive) to a Schedule, with no Due date, so
+   * its paid so far counts them but no month is held. Confirmed, live, unlinked Expenses of the import channel only
+   * (Settlements never match). All links in one transaction, each in History; a dry run writes nothing.
+   */
+  linkImportedToSchedule: (ctx: Ctx, scheduleId: string, text: string, opts: { dryRun?: boolean } = {}): LinkImportedResult => {
+    requireImporter(ctx);
+    const needle = text.trim().toLowerCase();
+    if (!needle) throw new LedgerError("invalid_input", "The description text to match is required.");
+    return inTransaction(ctx, (tx) => {
+      requireSchedule(tx, ctx, scheduleId);
+      const matches = tx.select().from(t.entry)
+        .where(and(eq(t.entry.householdId, ctx.householdId), eq(t.entry.createdChannel, "import"), eq(t.entry.kind, "expense"), eq(t.entry.status, "confirmed"), isNull(t.entry.deletedAt)))
+        .orderBy(asc(t.entry.date), asc(t.entry.id)).all()
+        .filter((e) => e.description.toLowerCase().includes(needle));
+      const free = matches.filter((e) => e.scheduleId === null);
+      if (!opts.dryRun) for (const e of free) entries.linkSchedule(ctx, e.id, scheduleId);
+      return {
+        matched: free.length,
+        alreadyLinked: matches.length - free.length,
+        totalCents: free.reduce((sum, e) => sum + e.amountCents, 0),
+        firstDate: free[0]?.date ?? null,
+        lastDate: free[free.length - 1]?.date ?? null,
+      };
+    });
   },
 
   /**
