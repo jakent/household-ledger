@@ -43,4 +43,4 @@ Signed-in devices (sign out any one), passkeys (rename, remove; removing ends it
 - Each request's Household comes from its session or token, never from input. A test calls every private route and every MCP tool as a Person of a second Household.
 - Every route is either in a `PUBLIC_ROUTES` list or behind the session check; a test calls every route anonymously.
 - Every private route needs a case in `test/http-isolation.test.ts`, which calls it as a Person of a second Household; a route without one fails the build.
-- Logs carry method, path, status and timing only: no tokens, bodies or query strings.
+- Logs carry method, path, status and timing only, and the trace id when tracing is on: no tokens, bodies or query strings. Trace spans follow the same rule ([server.md § Observability](server.md#observability)).

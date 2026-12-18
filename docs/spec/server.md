@@ -14,6 +14,7 @@ Node 22, pnpm workspaces, TypeScript strict, Hono on `@hono/node-server`, Drizzl
 | `SETUP_TOKEN` | at least 16 characters; registers the first Person; **required in production**, unused once a Person exists |
 | `PORT` | default `8080` |
 | `WEB_DIST`, `MIGRATIONS_DIR` | `/app/web` and `/app/drizzle` in the image |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` | Traces (§ Observability); off when the endpoint is unset. The service name defaults to `household-ledger` |
 | `LITESTREAM_BUCKET`, `LITESTREAM_PATH`, `LITESTREAM_ENDPOINT`, `LITESTREAM_REGION`, `LITESTREAM_ACCESS_KEY_ID`, `LITESTREAM_SECRET_ACCESS_KEY` | Litestream; with no `LITESTREAM_BUCKET` the container runs without backups and says so on stderr |
 
 A bad configuration stops the process at startup, naming the wrong settings and never their values.
@@ -48,6 +49,14 @@ The domain is chosen and set in `ORIGIN` and `RP_ID` before the first real Perso
 
 ## Security headers and HSTS
 The app sets CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store` on `/api/*` itself (see [auth.md](auth.md)). **HSTS is Caddy's job**: the site block in the Caddyfile sends `Strict-Transport-Security "max-age=31536000"` (no `includeSubDomains`: the host shares its parent domain with other sites); the app does not, since it is also served over plain http on localhost in development.
+
+## Observability
+
+The host runs a Grafana stack: a collector (Alloy) takes every container's stdout into Loki, traces into Tempo, and metrics into Prometheus. Everything stays on the host.
+
+- **Logs**: one line per request, as before (method, path, status, timing), ending ` trace=<id>` when tracing is on, so a line links to its trace. Still no tokens, bodies or query strings.
+- **Traces** (`src/telemetry.ts`), on only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the collector's OTLP/HTTP address). A span per request continues the reverse proxy's `traceparent` and is named by method and **route pattern** (`GET /api/entries/:id`), never the path as sent; inside it, a span per SQLite statement with its SQL (Drizzle sends values as parameters, so the text holds `?`, never an amount or a description) and a span per MCP tool call named for the tool, without arguments or results. A failure names only the error's kind. `/healthz` isn't traced. `test/telemetry.test.ts` checks no query string, token, id from the path or written value reaches a span; the collector strips query strings again before storing.
+- **Metrics**: Litestream serves its own on `:9090/metrics` (`addr` in `docker/litestream.yml`: database and WAL size, syncs and sync errors), scraped by the collector on the compose network; memory and CPU are measured outside the container.
 
 ## Go-live checklist
 Nothing here is done by the build. Steps marked **you** need a person with access; the rest can be done by an agent once told to.
