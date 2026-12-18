@@ -18,6 +18,7 @@ import { parseBody } from "./http/input";
 import { ledgerRoutes } from "./http/ledger";
 import { toHttpError } from "./http/errors";
 import { mcpRoutes } from "./mcp/routes";
+import { currentTraceId, traceRequests } from "./telemetry";
 
 const SESSION_COOKIE = "hl_session";
 const CHALLENGE_COOKIE = "hl_challenge";
@@ -47,7 +48,7 @@ export interface AppDeps {
   db: Db;
   /** Epoch milliseconds; a seam for tests. */
   now?: () => number;
-  /** Receives one line per request: method, path, status, timing. */
+  /** Receives one line per request: method, path, status, timing, and the trace id when tracing is on. */
   log?: (line: string) => void;
 }
 
@@ -55,10 +56,14 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
   const { identity, accounts } = createAuth({ db, config, now });
   const app = new Hono<Env>();
 
+  // A trace span per request, when tracing is on (src/telemetry.ts).
+  app.use(traceRequests);
+  // One line per request, and the trace id when tracing is on.
   app.use(async (c, next) => {
     const start = performance.now();
     await next();
-    log(`${c.req.method} ${c.req.path} ${c.res.status} ${Math.round(performance.now() - start)}ms`);
+    const traceId = currentTraceId();
+    log(`${c.req.method} ${c.req.path} ${c.res.status} ${Math.round(performance.now() - start)}ms${traceId ? ` trace=${traceId}` : ""}`);
   });
   app.use(async (c, next) => {
     await next();

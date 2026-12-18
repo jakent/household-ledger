@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { HouseholdDb } from "../db/household";
+import { traceTools } from "../telemetry";
 import { registerTools, type ToolDeps } from "./tools";
 
 /** The playbook every client gets on connecting (docs/spec/mcp-tools.md § Instructions). */
@@ -19,7 +20,8 @@ export interface McpDeps extends ToolDeps {}
 
 /** The MCP server for one request: every tool is a thin adapter over `HouseholdDb` for the token's Person. */
 export function createMcpServer(deps: McpDeps): McpServer {
-  const server = new McpServer({ name: "household-ledger", version: "0.1.0" }, { instructions: INSTRUCTIONS });
+  // traceTools: a span per tool call, by name only (src/telemetry.ts).
+  const server = traceTools(new McpServer({ name: "household-ledger", version: "0.1.0" }, { instructions: INSTRUCTIONS }));
   registerTools(server, deps);
   return server;
 }
