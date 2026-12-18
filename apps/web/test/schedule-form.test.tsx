@@ -22,6 +22,24 @@ describe("New Schedule", () => {
     expect(await screen.findByRole("heading", { name: "Internet" })).toBeInTheDocument();
   });
 
+  it("says to choose a Category until one is chosen", async () => {
+    const { user } = renderApp("/schedules/new");
+    expect(await screen.findByText("Choose a Category.")).toBeInTheDocument();
+    expect(screen.queryByText(/Add a Category in Settings first/)).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Category"), "Groceries");
+    expect(screen.queryByText("Choose a Category.")).toBeNull();
+  });
+
+  it("points to Settings when the Household has no Categories", async () => {
+    const ledger = new FakeLedger();
+    ledger.categories = [];
+    renderApp("/schedules/new", ledger);
+    const link = await screen.findByRole("link", { name: "Settings" });
+    expect(link.parentElement).toHaveTextContent("Add a Category in Settings first.");
+    expect(link).toHaveAttribute("href", "/settings");
+    expect(screen.queryByText("Choose a Category.")).toBeNull();
+  });
+
   it("will not create one whose first Due date is not on its day", async () => {
     const { user } = renderApp("/schedules/new");
     await user.type(await screen.findByLabelText("Description"), "Internet");

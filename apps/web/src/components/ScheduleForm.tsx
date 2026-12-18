@@ -1,4 +1,5 @@
 import { MAX_DESCRIPTION, MAX_END_COUNT, firstDueOnOrAfter, formatCents, isDate, isDueDate, parseDollars, type CategoryView, type EndCondition, type HouseholdWithCategories, type ScheduleView } from "@hl/shared";
+import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { endFields, endFromFields, type EndFields, type ScheduleValues } from "../lib/schedule-values";
 import { emptyField, fieldFromRule, previewShares, ruleFromField, type ShareField } from "../lib/share-fields";
@@ -79,6 +80,9 @@ export function ScheduleForm({ household, categories, today, myPartyId, schedule
           {usable.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </label>
+      {!categoryId && (usable.length === 0
+        ? <p className="mute">Add a Category in <Link to="/settings">Settings</Link> first.</p>
+        : <p className="mute">Choose a Category.</p>)}
       <label className="field">Day of the month<input inputMode="numeric" value={day} onChange={(e) => setDay(e.target.value)} /></label>
       {!schedule && (
         <>
