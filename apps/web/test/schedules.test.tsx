@@ -26,10 +26,10 @@ describe("Schedules tab", () => {
     expect(within(card).getByText("Next: Jan 10 · $80.00")).toBeInTheDocument();
   });
 
-  it("shows a repayment's progress and what is left", async () => {
+  it("shows a repayment's progress: paid of the total, and what is left", async () => {
     renderApp("/schedules", ledgerWith({ id: "s2", description: "Roof repayment", end: { kind: "total", totalCents: 100000 }, paidSoFarCents: 25000, remaining: { kind: "total", amountCents: 75000, postings: 3 } }));
     const card = await screen.findByRole("link", { name: /Roof repayment/ });
-    expect(within(card).getByText("$250.00 paid · $750.00 left")).toBeInTheDocument();
+    expect(within(card).getByText("$250.00 of $1,000.00 · $750.00 left")).toBeInTheDocument();
     expect(within(card).getByRole("progressbar", { name: "Paid so far" })).toHaveAttribute("aria-valuenow", "25");
   });
 
@@ -201,7 +201,7 @@ describe("Home: Coming up", () => {
     const cards = await within(region).findAllByRole("link", { name: /\$/ });
     expect(cards.map((c) => c.textContent)).toEqual([expect.stringContaining("Internet"), expect.stringContaining("Roof repayment")]);
     expect(cards[0]).toHaveAttribute("href", "/schedules/b");
-    expect(within(cards[1]!).getByText("$250.00 paid · $750.00 left")).toBeInTheDocument();
+    expect(within(cards[1]!).getByText("$250.00 of $1,000.00 · $750.00 left")).toBeInTheDocument();
     expect(within(cards[1]!).getByText("Next: Jan 20 · $250.00")).toBeInTheDocument();
   });
 

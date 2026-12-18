@@ -26,6 +26,21 @@ describe("the app shell", () => {
     expect(within(home).queryByText("0")).toBeNull();
   });
 
+  it("draws every tab icon the same way: a line drawing in the tab's colour, never a text symbol the phone may draw as an emoji", async () => {
+    renderApp("/");
+    const nav = await screen.findByRole("navigation", { name: "Tabs" });
+    const icons = nav.querySelectorAll(".tab-icon");
+    expect(icons).toHaveLength(5);
+    for (const icon of icons) {
+      expect(icon.textContent).toBe("");
+      const svg = icon.querySelector("svg")!;
+      expect(svg).toHaveAttribute("viewBox", "0 0 24 24");
+      expect(svg).toHaveAttribute("fill", "none");
+      expect(svg).toHaveAttribute("stroke", "currentColor");
+      expect(svg).toHaveAttribute("stroke-width", "2");
+    }
+  });
+
   it("shows the sign-in page, not the tabs, when nobody is signed in", async () => {
     const ledger = new FakeLedger();
     ledger.signedIn = false;
