@@ -12,7 +12,7 @@ Home (badge: Drafts + open Flags) · Activity · Schedules · Add · Settings.
   - Expense: amount, description, date (today), payer (caller's Party), paid by, Category (fills its default Share), Share override as fraction or amount, live "Party B will owe $Y", optional first Note, optional Schedule link.
   - Settlement: pre-filled with the full Balance and direction, editable (partial is fine), method (Venmo, Zelle, cash, other).
 - **Entry detail**: amount, payer, Category, Shares, Schedule link, Source (or "entered by hand"), Notes thread, History, Flag / Edit / Delete (Restore when deleted). A Draft shows Confirm / Discard at the top. An open Flag shows its Note and, to anyone but the flagger, Resolve.
-- **Settings**: Display (text size in 4 steps up to ~2×, from the phone's own size; bold; higher contrast; saved on the Person); Household (Categories and default Shares, editable; Parties and People read-only); Account ([auth.md](auth.md)).
+- **Settings**: Display (text size in 4 steps up to ~2×, from the phone's own size; bold; higher contrast; saved on the Person); Household (Categories and default Shares, editable; Parties and People read-only); Account ([auth.md](auth.md)); Data: **Download Entries (CSV)**, the Export ([api.md § Export](api.md#export)), a plain link to the route with a line saying it holds every confirmed Entry and opens in a spreadsheet.
 
 ## Rules
 - Mobile-first; works one-handed on a phone; desktop is the same layout centred.

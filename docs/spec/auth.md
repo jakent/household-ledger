@@ -22,6 +22,9 @@ HttpOnly, Secure, SameSite=Lax cookie holding a random token; only its SHA-256 i
 ## Agent tokens
 Created in Settings → Account with a name, shown once, stored hashed, no expiry, revocable. `Authorization: Bearer <token>` on `/mcp`. The token resolves to a Person and to that token's name (which becomes `source_agent`). Revoking makes the next call a 401 and leaves Drafts as they are. Authentication sits behind one interface (`authenticateAgent(request) → { person, agentName } | null`) so OAuth can replace it later. `/mcp` (M3) accepts bearer tokens only and never reads the session cookie (`test/identity.test.ts` holds the line for `authenticateAgent`).
 
+## Backup token
+One token for the whole deployment, not for a Person, for the nightly Snapshot job and nothing else: it opens `GET /backup/snapshot` ([server.md § Snapshot route](server.md#snapshot-route)) and no other route, and no route but that one accepts it. `operator backup-token` prints a random 32-byte token (hex) and the line `BACKUP_TOKEN_SHA256=<its SHA-256>`, and stores nothing; the hash goes in the env file, the token in the infra repo's secrets. Checking a token hashes it and compares the hashes in constant time. Rotating is running the command again, replacing the line and restarting; there is no revocation list. It lives in config rather than a table because it belongs to the deployment, not to a Household or a Person, and so that taking a Snapshot never writes to the database.
+
 Operator commands read the server's environment (`DATABASE_PATH`, `ORIGIN`, …) and print what to do next.
 
 ## HTTP shell
@@ -41,6 +44,6 @@ Signed-in devices (sign out any one), passkeys (rename, remove; removing ends it
 
 ## Rules the code enforces
 - Each request's Household comes from its session or token, never from input. A test calls every private route and every MCP tool as a Person of a second Household.
-- Every route is either in a `PUBLIC_ROUTES` list or behind the session check; a test calls every route anonymously.
+- Every route is either in a `PUBLIC_ROUTES` list, behind the session check, or behind a bearer check of its own (`/mcp`: agent tokens; `/backup/snapshot`: the backup token); a test calls every route anonymously. Neither bearer route reads the session cookie, and neither accepts the other's token.
 - Every private route needs a case in `test/http-isolation.test.ts`, which calls it as a Person of a second Household; a route without one fails the build.
 - Logs carry method, path, status and timing only, and the trace id when tracing is on: no tokens, bodies or query strings. Trace spans follow the same rule ([server.md § Observability](server.md#observability)).
