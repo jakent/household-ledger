@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PUBLIC_ROUTES } from "../src/app";
-import { makeTestApp, mcpRoutes, privateRoutes, registeredRoutes, testEnv } from "./harness";
+import { backupRoutes, makeTestApp, mcpRoutes, privateRoutes, registeredRoutes, testEnv } from "./harness";
 
 /** Calls a route with no session. Ids in the path become "x". */
 async function anonymous(route: string) {
@@ -26,6 +26,16 @@ describe("route coverage", () => {
       const res = await anonymous(route);
       expect(res.status, route).toBe(401);
       expect(res.headers.get("www-authenticate"), route).toMatch(/^Bearer/);
+    }
+  });
+
+  it("has the /backup route, and it refuses an anonymous request once a backup token is configured", async () => {
+    expect(backupRoutes()).toContain("GET /backup/snapshot");
+    const { app } = makeTestApp({ BACKUP_TOKEN_SHA256: "0".repeat(64) });
+    for (const route of backupRoutes()) {
+      const [method, path] = route.split(" ") as [string, string];
+      const res = await app.request(path.replace(/:\w+/g, "x"), { method });
+      expect(res.status, route).toBe(401);
     }
   });
 

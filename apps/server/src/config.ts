@@ -13,6 +13,8 @@ const Env = z.object({
   /** Directory of the built web app. Absent in dev (Vite serves it). */
   WEB_DIST: z.string().min(1).optional(),
   MIGRATIONS_DIR: z.string().min(1).optional(),
+  /** SHA-256 (hex) of the backup token that opens GET /backup/snapshot; unset, the route is a 404 (docs/spec/auth.md § Backup token). */
+  BACKUP_TOKEN_SHA256: z.string().regex(/^[0-9a-f]{64}$/, "must be 64 lowercase hex characters").optional(),
   NODE_ENV: z.string().optional(),
 });
 
@@ -26,6 +28,7 @@ export interface Config {
   setupToken: string | undefined;
   webDist: string | undefined;
   migrationsDir: string | undefined;
+  backupTokenSha256: string | undefined;
 }
 
 /** Validates `env` (injectable for tests). Errors name the wrong settings, never their values. */
@@ -54,5 +57,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     setupToken: e.SETUP_TOKEN,
     webDist: e.WEB_DIST,
     migrationsDir: e.MIGRATIONS_DIR,
+    backupTokenSha256: e.BACKUP_TOKEN_SHA256,
   };
 }

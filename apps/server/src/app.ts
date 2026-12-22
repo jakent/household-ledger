@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
@@ -13,6 +14,7 @@ import type { Db } from "./db/client";
 import { householdDb, type HouseholdDb } from "./db/household";
 import { LedgerError } from "./errors";
 import { accountRoutes } from "./http/account";
+import { backupRoutes } from "./http/backup";
 import { householdRoutes } from "./http/household";
 import { parseBody } from "./http/input";
 import { ledgerRoutes } from "./http/ledger";
@@ -50,9 +52,11 @@ export interface AppDeps {
   now?: () => number;
   /** Receives one line per request: method, path, status, timing, and the trace id when tracing is on. */
   log?: (line: string) => void;
+  /** Where Snapshots are written while they are sent; the OS temp directory by default. */
+  snapshotDir?: string;
 }
 
-export function createApp({ config, db, now = Date.now, log = console.log }: AppDeps) {
+export function createApp({ config, db, now = Date.now, log = console.log, snapshotDir = tmpdir() }: AppDeps) {
   const { identity, accounts } = createAuth({ db, config, now });
   const app = new Hono<Env>();
 
@@ -88,6 +92,9 @@ export function createApp({ config, db, now = Date.now, log = console.log }: App
 
   // Agents: bearer tokens only, never the session cookie (docs/spec/mcp-tools.md).
   app.route("/mcp", mcpRoutes({ db, config, identity, accounts, now }));
+
+  // The nightly backup: the backup token only, never the session cookie (docs/spec/server.md § Snapshot route).
+  app.route("/backup", backupRoutes({ db, config, now, snapshotDir }));
 
   const api = new Hono<Env>();
   api.use(

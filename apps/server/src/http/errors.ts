@@ -33,6 +33,8 @@ const STATUS: Record<ErrorCode, number> = {
   last_passkey: 409,
   already_set_up: 409,
   unsupported_media_type: 415,
+  snapshot_in_progress: 409,
+  snapshot_failed: 500,
 };
 
 export interface HttpError {

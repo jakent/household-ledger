@@ -45,6 +45,9 @@ export const ERROR_CODES = [
   "already_set_up",
   // Added by the HTTP adapter (docs/spec/api.md)
   "unsupported_media_type",
+  // The Snapshot route (docs/spec/server.md § Snapshot route)
+  "snapshot_in_progress",
+  "snapshot_failed",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

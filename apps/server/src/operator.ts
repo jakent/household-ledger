@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { createAuth } from "./auth";
+import { generateToken, hashToken } from "./auth/tokens";
 import type { Config } from "./config";
 import { createHousehold, householdExists } from "./db/bootstrap";
 import type { Db } from "./db/client";
@@ -18,7 +19,8 @@ const USAGE = `Usage:
   operator deactivate <person-id>
   operator import-splitwise <export.csv> --map <mapping.json> [--commit]
   operator undo-import
-  operator link-schedule <schedule-id> --description <text> [--commit]`;
+  operator link-schedule <schedule-id> --description <text> [--commit]
+  operator backup-token`;
 
 const bad = (message: string) => new LedgerError("invalid_input", `${message}\n${USAGE}`);
 
@@ -65,6 +67,16 @@ export function runOperator(argv: string[], { db, config, now = Date.now }: Oper
     }
     case "undo-import":
       return undoImport(db);
+    case "backup-token": {
+      // Stores nothing: the hash goes in the env file, the token in the backup job's secrets (docs/spec/auth.md § Backup token).
+      const token = generateToken();
+      return [
+        `token: ${token}`,
+        `BACKUP_TOKEN_SHA256=${hashToken(token)}`,
+        "",
+        "Put the BACKUP_TOKEN_SHA256 line in the env file and restart the app; give the token to the nightly Snapshot job. Shown once.",
+      ].join("\n");
+    }
     default:
       throw bad(command ? `Unknown command ${command}.` : "A command is required.");
   }
