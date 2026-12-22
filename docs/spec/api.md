@@ -52,6 +52,20 @@ A rule is `{rule: "fraction", numerator, denominator}` or `{rule: "amount", amou
 | `PUT /api/entries/:id/schedule` | `{scheduleId, dueDate?}` | Entry | 400 `invalid_due_date`, 404, 409 `schedule_due_taken`, `entry_deleted` |
 | `DELETE /api/entries/:id/schedule` | | Entry | 404, 409 `not_linked`, `entry_deleted` |
 
+## Export
+The Household's confirmed, live Entries as a spreadsheet file ([GLOSSARY: Export](../../GLOSSARY.md)). From [Backups beyond Litestream](https://github.com/jakent/household-ledger/issues/34). Not a backup: that is the Snapshot ([server.md § Snapshot route](server.md#snapshot-route)).
+
+| Route | Body / query | Result | Errors |
+|---|---|---|---|
+| `GET /api/export/entries.csv` | | CSV, `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="entries-<today in the Household time zone>.csv"` | 401 |
+
+- **Rows**: every confirmed Entry that isn't deleted (what the Balance is made of), oldest first by `date`, then `created_at`, then id. No Drafts, no deleted Entries, no totals row.
+- **Columns**, in order: `Date`, `Kind` (`Expense` / `Settlement`), `Description`, `Amount`, `Paid by Party`, `Paid by Person`, `Paid to Party` (Settlement), `Method` (Settlement), `Category`, `Schedule`, then one `<Party name> owes` per Party of the Household in the order of `GET /api/household` (an Expense's Share `owed_cents`; empty for a Settlement), then `Entered via` (`ui`, `mcp`, `schedule`, `import`), `Agent` (`source_agent`), `Confirmed at` (UTC ISO), `Entry id`.
+- **Money** is a plain decimal with two places (`1234.50`): no `$`, no thousands separator, so a spreadsheet reads it as a number. One shared helper, `centsToDecimal` beside `formatCents` in `packages/shared/src/money.ts`.
+- **Format**: RFC 4180 (comma, CRLF, a field with a comma, quote, CR or LF is quoted and its quotes doubled), UTF-8 with a byte-order mark so spreadsheets read accents, one header row.
+- **Formula injection**: a text field (names, descriptions, Category and Schedule names) that starts with `=`, `+`, `-`, `@`, a tab or a CR gets a `'` in front, so a spreadsheet shows it as text and never runs it. Money, dates and ids are never prefixed.
+- The Household is the session's, as everywhere; an Export has nothing of another Household.
+
 ## Notes and Flags
 | Route | Body | Result | Errors |
 |---|---|---|---|

@@ -79,3 +79,13 @@ _Avoid_: Comment, memo, description
 **History**:
 The record of every change to an Entry, Schedule or Note: who changed it, when, through what (the UI, an agent, a Schedule, the import), and its values before and after. Deleted Entries stay in History.
 _Avoid_: Log, changelog
+
+## Keeping the record
+
+**Snapshot**:
+A complete, consistent copy of the database taken while the app runs, for backups. Restoring one replaces the whole database with it; nothing is merged.
+_Avoid_: Dump, export, backup file
+
+**Export**:
+A spreadsheet file of the Household's confirmed Entries, with what each Party owes on each, that any Person can download. It is for reading; nothing reads it back in.
+_Avoid_: Report, download, backup
