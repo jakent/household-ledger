@@ -51,4 +51,20 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ DATABASE_PATH: "/data/ledger.db", NODE_ENV: "production", RP_ID: "x.test", SETUP_TOKEN: "a-long-enough-setup-token" })).toThrow(/ORIGIN/);
     expect(loadConfig({ ...prod, RP_ID: "ledger.example.test", SETUP_TOKEN: "a-long-enough-setup-token" }).rpId).toBe("ledger.example.test");
   });
+
+  it("takes an optional BACKUP_TOKEN_SHA256 of 64 lowercase hex characters, refusing anything else without echoing it", () => {
+    const base = { DATABASE_PATH: ":memory:", ORIGIN: "https://ledger.example.test" };
+    expect(loadConfig(base).backupTokenSha256).toBeUndefined();
+    const hash = "ab".repeat(32);
+    expect(loadConfig({ ...base, BACKUP_TOKEN_SHA256: hash }).backupTokenSha256).toBe(hash);
+    for (const bad of ["AB".repeat(32), "ab".repeat(31), "zz".repeat(32), "made-up-plain-token-not-a-hash"]) {
+      const attempt = () => loadConfig({ ...base, BACKUP_TOKEN_SHA256: bad });
+      expect(attempt).toThrow(/BACKUP_TOKEN_SHA256/);
+      try {
+        attempt();
+      } catch (e) {
+        expect((e as Error).message).not.toContain(bad);
+      }
+    }
+  });
 });

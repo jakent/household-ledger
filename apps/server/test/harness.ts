@@ -117,7 +117,10 @@ export function registeredRoutes(t: TestApp = makeTestApp()): string[] {
 }
 
 /** Session routes under /api that need a signed-in Person. */
-export const privateRoutes = () => registeredRoutes().filter((r) => !(PUBLIC_ROUTES as readonly string[]).includes(r) && !isMcpRoute(r));
+export const privateRoutes = () => registeredRoutes().filter((r) => !(PUBLIC_ROUTES as readonly string[]).includes(r) && !isMcpRoute(r) && !isBackupRoute(r));
+/** `/backup` answers to the backup token only; `snapshot.test.ts` holds its rules. */
+export const backupRoutes = () => registeredRoutes(makeTestApp({ BACKUP_TOKEN_SHA256: "0".repeat(64) })).filter(isBackupRoute);
+const isBackupRoute = (r: string) => r.split(" ")[1]!.startsWith("/backup");
 /** `/mcp` answers to bearer agent tokens only; its isolation is held by `mcp-isolation.test.ts`, per tool. */
 export const mcpRoutes = () => registeredRoutes().filter(isMcpRoute);
 const isMcpRoute = (r: string) => r.split(" ")[1]!.startsWith("/mcp");

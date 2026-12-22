@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { context, propagation, trace } from "@opentelemetry/api";
 import { InMemorySpanExporter, SimpleSpanProcessor, type ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -39,6 +40,21 @@ async function withDraft() {
   });
   return { ...w, entryId: drafted.items[0].entry_id as string };
 }
+
+describe("the Snapshot route's span", () => {
+  it("is named by route and carries neither the backup token nor the Snapshot's hash", async () => {
+    const token = "made-up-backup-token-for-span-test-0123456789";
+    const t = makeTestApp({ BACKUP_TOKEN_SHA256: createHash("sha256").update(token).digest("hex") });
+    const res = await t.app.request("/backup/snapshot", { headers: { authorization: `Bearer ${token}` } });
+    expect(res.status).toBe(200);
+    await res.arrayBuffer();
+    await t.app.request("/backup/snapshot", { headers: { authorization: "Bearer made-up-wrong-token" } });
+    expect(named("GET /backup/snapshot")).toHaveLength(2);
+    expect(everything()).not.toContain(token);
+    expect(everything()).not.toContain("made-up-wrong-token");
+    expect(everything()).not.toContain(res.headers.get("x-snapshot-sha256")!);
+  });
+});
 
 describe("request spans", () => {
   it("continue the caller's trace, named by route pattern, with the status", async () => {
